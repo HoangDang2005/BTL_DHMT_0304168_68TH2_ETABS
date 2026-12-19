@@ -1,5 +1,8 @@
 ﻿using System;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using BTL_DHMT_0304168_68Th2.Models;
 
 namespace BTL_DHMT_0304168_68Th2
 {
@@ -14,6 +17,7 @@ namespace BTL_DHMT_0304168_68Th2
         public MainWindow()
         {
             InitializeComponent();
+            KeyDown += MainWindow_KeyDown;
             WireEvents();
         }
 
@@ -24,10 +28,10 @@ namespace BTL_DHMT_0304168_68Th2
             TopMenuBar.RunAnalysisRequested += () => MainStatusBar.SetStatus("Run Analysis");
             TopMenuBar.ExitRequested += Close;
             TopMenuBar.AboutRequested += ShowAbout;
-            TopMenuBar.ActionRequested += msg => MainStatusBar.SetStatus(msg);
+            TopMenuBar.ActionRequested += HandleAction;
             TopMenuBar.ViewPresetRequested += HandleViewPreset;
             TopMenuBar.ZoomRequested += HandleZoom;
-            TopMenuBar.ToolSelected += tool => MainStatusBar.SetStatus($"Tool: {tool}");
+            TopMenuBar.ToolSelected += HandleToolSelected;
             TopMenuBar.ToggleVisualRequested += (key, enabled) =>
                 MainStatusBar.SetStatus($"{key}: {(enabled ? "On" : "Off")}");
             TopMenuBar.TogglePanelRequested += TogglePanelVisibility;
@@ -35,13 +39,13 @@ namespace BTL_DHMT_0304168_68Th2
             // Toolbar
             MainToolbar.NewModelRequested += HandleNewModel;
             MainToolbar.RunAnalysisRequested += () => MainStatusBar.SetStatus("Run Analysis");
-            MainToolbar.ActionRequested += msg => MainStatusBar.SetStatus(msg);
+            MainToolbar.ActionRequested += HandleAction;
             MainToolbar.ViewPresetRequested += HandleViewPreset;
             MainToolbar.ZoomRequested += HandleZoom;
             MainToolbar.NavigationModeChanged += isPan =>
             {
                 MainViewport.SetPanMode(isPan);
-                MainStatusBar.SetStatus(isPan ? "Tool: Pan" : "Tool: Rotate 3D");
+                MainStatusBar.SetStatus(isPan ? "Tool: Pan" : "Tool: Select / Orbit");
             };
             MainToolbar.StoryStepRequested += delta =>
                 MainStatusBar.SetStatus(delta > 0 ? "Story Up" : "Story Down");
@@ -49,9 +53,29 @@ namespace BTL_DHMT_0304168_68Th2
                 MainStatusBar.SetStatus($"{key}: {(enabled ? "On" : "Off")}");
             MainToolbar.LockChanged += locked =>
                 MainStatusBar.SetStatus(locked ? "Model Locked" : "Model Unlocked");
-            MainToolbar.ToolSelected += tool => MainStatusBar.SetStatus($"Tool: {tool}");
+            MainToolbar.ToolSelected += HandleToolSelected;
 
-            // Properties -> Viewport (dựng sẵn cả 2D và 3D, giữ view 2D)
+            // Viewport -> ModelExplorer / Properties / StatusBar
+            MainViewport.StatusMessageChanged += msg => MainStatusBar.SetStatus(msg);
+            MainViewport.ToolModeChanged += mode => PropertiesPanel.SyncToolMode(mode);
+            MainViewport.StoryOptionsChanged += options => PropertiesPanel.SetStoryOptions(options);
+            MainViewport.ModelSummaryChanged += (cols, beams, slabs) => PropertiesPanel.SetModelSummary(cols, beams, slabs);
+            MainViewport.ModelChanged += (stories, elements) => ModelExplorer.UpdateModel(stories, elements);
+            MainViewport.SelectionChanged += selected =>
+            {
+                PropertiesPanel.UpdateSelection(selected);
+                ModelExplorer.SyncSelection(selected);
+            };
+
+            // ModelExplorer -> Viewport / Properties
+            ModelExplorer.ElementSelected += el => MainViewport.SelectSingleElement(el);
+            ModelExplorer.StorySelected += idx =>
+            {
+                MainViewport.SetActiveStory(idx);
+                PropertiesPanel.SyncStorySelection(idx);
+            };
+
+            // Properties -> Viewport
             PropertiesPanel.GenerateModelRequested += (spanX, spanY, storyHeights) =>
             {
                 if (!MainViewport.TryDrawGrid(spanX, spanY, out string status2D))
@@ -62,17 +86,88 @@ namespace BTL_DHMT_0304168_68Th2
                 }
 
                 string heights = string.IsNullOrWhiteSpace(storyHeights) ? "3.6 3.6 3.6" : storyHeights;
-                bool ok3D = MainViewport.TryBuild3DGrid(spanX, spanY, heights, out string status3D);
+                MainViewport.TryBuild3DGrid(spanX, spanY, heights, out string status3D);
 
                 MainViewport.SetViewMode(false);
+                MainViewport.SetToolMode(ViewportToolMode.DrawColumn);
 
-                string combined = ok3D ? $"{status2D} | {status3D}" : $"{status2D} | {status3D}";
+                string combined = $"{status2D} | {status3D}";
                 PropertiesPanel.SetGridStatus(combined);
                 MainStatusBar.SetStatus(combined);
             };
+            PropertiesPanel.ToolModeRequested += mode => MainViewport.SetToolMode(mode);
+            PropertiesPanel.StorySelectionChanged += idx => MainViewport.SetActiveStory(idx);
+            PropertiesPanel.SectionSizesChanged += (cw, cd, bw, bh, st) => MainViewport.SetSectionSizes(cw, cd, bw, bh, st);
+            PropertiesPanel.EditSelectedRequested += (name, d1, d2) => MainViewport.ApplyEditToSelected(name, d1, d2);
+            PropertiesPanel.DeleteSelectedRequested += () => MainViewport.DeleteSelected();
+            PropertiesPanel.UndoRequested += () => MainViewport.Undo();
+            PropertiesPanel.RedoRequested += () => MainViewport.Redo();
+            PropertiesPanel.ClearElementsRequested += () => MainViewport.ClearElements();
 
             // Status Bar
             MainStatusBar.UnitsCycleRequested += CycleUnits;
+        }
+
+        private void HandleAction(string action)
+        {
+            switch (action)
+            {
+                case "Undo":
+                    MainViewport.Undo();
+                    break;
+                case "Redo":
+                    MainViewport.Redo();
+                    break;
+                case "Delete":
+                    MainViewport.DeleteSelected();
+                    break;
+                default:
+                    MainStatusBar.SetStatus(action);
+                    break;
+            }
+        }
+
+        private void HandleToolSelected(string tool)
+        {
+            switch (tool)
+            {
+                case "Select":
+                    MainViewport.SetToolMode(ViewportToolMode.Select);
+                    break;
+                case "DrawColumn":
+                    MainViewport.SetToolMode(ViewportToolMode.DrawColumn);
+                    break;
+                case "DrawBeam":
+                    MainViewport.SetToolMode(ViewportToolMode.DrawBeam);
+                    break;
+                case "DrawSlab":
+                    MainViewport.SetToolMode(ViewportToolMode.DrawSlab);
+                    break;
+                default:
+                    MainStatusBar.SetStatus($"Tool: {tool}");
+                    break;
+            }
+        }
+
+        private void MainWindow_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.OriginalSource is TextBox) return;
+
+            if (e.Key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                MainViewport.Undo();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Y && Keyboard.Modifiers == ModifierKeys.Control)
+            {
+                MainViewport.Redo();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Delete)
+            {
+                MainViewport.DeleteSelected();
+                e.Handled = true;
+            }
         }
 
         private void HandleNewModel()
@@ -88,8 +183,14 @@ namespace BTL_DHMT_0304168_68Th2
         private void HandleViewPreset(string preset)
         {
             string normalized = preset.Replace("-", "").Trim();
-            bool is3D = normalized.Equals("3D", StringComparison.OrdinalIgnoreCase);
+            if (normalized.Equals("Reset", StringComparison.OrdinalIgnoreCase))
+            {
+                MainViewport.ResetView();
+                MainStatusBar.SetStatus("View: Reset");
+                return;
+            }
 
+            bool is3D = normalized.Equals("3D", StringComparison.OrdinalIgnoreCase);
             MainViewport.SetViewMode(is3D);
             MainStatusBar.SetStatus($"View: {preset}");
         }
