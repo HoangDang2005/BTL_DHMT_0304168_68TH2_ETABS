@@ -65,4 +65,6 @@
     <sys:Double x:Key="Font.ImportBody">13</sys:Double>
     <sys:Double x:Key="Font.Menu">12</sys:Double>
     <FontFamily x:Key="Font.Family">Inter, Segoe UI</FontFamily>
+
+    <Geometry x:Key="Icon.Grid">M0,4 H16 M0,12 H16 M4,0 V16 M12,0 V16</Geometry>
 </ResourceDictionary>
