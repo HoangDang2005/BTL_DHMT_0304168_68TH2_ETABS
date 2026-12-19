@@ -10,9 +10,9 @@
         <ScrollViewer HorizontalScrollBarVisibility="Auto"
                       VerticalScrollBarVisibility="Disabled">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <!-- 1. New file -->
-                <Button Style="{StaticResource ToolbarIconButtonStyle}" ToolTip="New Model (Ctrl+N)" Click="OnNewModelClick">
-                    <controls:SvgIcon Source="Assets/Icons/01_new_file.svg"
+                <!-- 1. Build Grid -->
+                <Button Style="{StaticResource ToolbarIconButtonStyle}" ToolTip="Build Grid" Click="OnNewModelClick">
+                    <controls:SvgIcon Source="Assets/Icons/LuoiTruc.svg"
                                       Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                 </Button>
 
