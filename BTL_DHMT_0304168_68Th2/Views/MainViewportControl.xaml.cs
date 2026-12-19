@@ -129,6 +129,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
         public event Action<IReadOnlyList<StoryOption>, IReadOnlyList<IStructuralElement>>? ModelChanged;
 
         public ViewportToolMode CurrentToolMode => _toolMode;
+        public int ActiveStoryIndex => _activeStoryIndex;
         public int ColumnCount => _frame.Columns.Count;
         public int BeamCount => _frame.Beams.Count;
         public int SlabCount => _frame.Slabs.Count;
@@ -1111,6 +1112,148 @@ namespace BTL_DHMT_0304168_68Th2.Views
             NotifySummary();
             NotifySelection();
             statusMessage = $"2D: {_lastXs.Length} trục X, {_lastYs.Length} trục Y (chưa có cột/dầm/sàn)";
+            return true;
+        }
+
+        /// <summary>
+        /// Nút "Update": áp nhịp X/Y và chiều cao tầng mới nhưng GIỮ cột, dầm, sàn đã vẽ.
+        /// Mỗi cấu kiện bám theo chỉ số trục: trục thứ i của lưới cũ → trục thứ i của lưới mới
+        /// (thêm nhịp / thêm tầng ở cuối: cấu kiện cũ đứng yên; sửa độ dài nhịp / chiều cao tầng:
+        /// các cấu kiện phía sau dời theo). Cấu kiện nằm trên trục / tầng bị bớt đi sẽ bị xóa.
+        /// </summary>
+        public bool TryUpdateGrid(string spanXText, string spanYText, string storyHeightsText, out string statusMessage)
+        {
+            if (_lastXs == null || _lastYs == null || _frame.StoriesZ.Count < 2)
+            {
+                statusMessage = "Chưa có mô hình để cập nhật - hãy bấm \"Vẽ lưới trục\" trước.";
+                return false;
+            }
+
+            if (!TryParseSpans(spanXText, out double[] spanX) ||
+                !TryParseSpans(spanYText, out double[] spanY) ||
+                !TryParseSpans(storyHeightsText, out double[] storyHeights))
+            {
+                statusMessage = "Dữ liệu nhịp hoặc chiều cao tầng không hợp lệ. Ví dụ: 6 6 7.2";
+                return false;
+            }
+
+            double[] oldX = _lastXs.ToArray();
+            double[] oldY = _lastYs.ToArray();
+            double[] oldZ = _frame.StoriesZ.ToArray();
+            double[] newX = Accumulate(spanX);
+            double[] newY = Accumulate(spanY);
+            double[] newZ = Accumulate(storyHeights);
+
+            // Ánh xạ một toạ độ cũ sang toạ độ mới theo chỉ số trục; false = trục đó không còn
+            static bool Map(double[] oldGrid, double[] newGrid, double v, out double result)
+            {
+                for (int i = 0; i < oldGrid.Length; i++)
+                {
+                    if (Math.Abs(oldGrid[i] - v) < 1e-3)
+                    {
+                        result = i < newGrid.Length ? newGrid[i] : 0;
+                        return i < newGrid.Length;
+                    }
+                }
+                result = v; // không nằm trên lưới cũ: giữ nguyên
+                return true;
+            }
+
+            // Bước 1: tính toạ độ mới cho mọi cấu kiện, chưa thay đổi gì
+            var colMoves = new List<(ColumnRecord El, double X, double Y, double Zb, double Zt)>();
+            var beamMoves = new List<(BeamRecord El, double X1, double Y1, double Z1, double X2, double Y2, double Z2)>();
+            var slabMoves = new List<(SlabRecord El, double Z, List<P2> Pts)>();
+            var removed = new List<IStructuralElement>();
+
+            foreach (ColumnRecord c in _frame.Columns)
+            {
+                if (Map(oldX, newX, c.X, out double x) && Map(oldY, newY, c.Y, out double y) &&
+                    Map(oldZ, newZ, c.ZBottom, out double zb) && Map(oldZ, newZ, c.ZTop, out double zt))
+                    colMoves.Add((c, x, y, zb, zt));
+                else
+                    removed.Add(c);
+            }
+
+            foreach (BeamRecord b in _frame.Beams)
+            {
+                if (Map(oldX, newX, b.X1, out double x1) && Map(oldY, newY, b.Y1, out double y1) && Map(oldZ, newZ, b.Z1, out double z1) &&
+                    Map(oldX, newX, b.X2, out double x2) && Map(oldY, newY, b.Y2, out double y2) && Map(oldZ, newZ, b.Z2, out double z2))
+                    beamMoves.Add((b, x1, y1, z1, x2, y2, z2));
+                else
+                    removed.Add(b);
+            }
+
+            foreach (SlabRecord sl in _frame.Slabs)
+            {
+                bool ok = Map(oldZ, newZ, sl.Elevation, out double ze);
+                var pts = new List<P2>();
+                foreach (P2 q in sl.Boundary)
+                {
+                    if (ok && Map(oldX, newX, q.X, out double qx) && Map(oldY, newY, q.Y, out double qy))
+                        pts.Add(new P2(qx, qy));
+                    else
+                        ok = false;
+                }
+
+                if (ok) slabMoves.Add((sl, ze, pts));
+                else removed.Add(sl);
+            }
+
+            // Bước 2: áp dụng
+            foreach (IStructuralElement el in removed)
+                _frame.RemoveElement(el);
+
+            foreach (var m in colMoves)
+            {
+                m.El.X = m.X; m.El.Y = m.Y; m.El.ZBottom = m.Zb; m.El.ZTop = m.Zt;
+            }
+            foreach (var m in beamMoves)
+            {
+                m.El.X1 = m.X1; m.El.Y1 = m.Y1; m.El.Z1 = m.Z1;
+                m.El.X2 = m.X2; m.El.Y2 = m.Y2; m.El.Z2 = m.Z2;
+            }
+            foreach (var m in slabMoves)
+            {
+                m.El.Elevation = m.Z;
+                for (int i = 0; i < m.Pts.Count; i++) m.El.Boundary[i] = m.Pts[i];
+            }
+
+            _lastXs = newX;
+            _lastYs = newY;
+            _lastZs = newZ;
+            _frame.GridX.Clear(); _frame.GridX.AddRange(newX);
+            _frame.GridY.Clear(); _frame.GridY.AddRange(newY);
+            _frame.StoriesZ.Clear(); _frame.StoriesZ.AddRange(newZ);
+
+            // Lịch sử Undo/Redo tham chiếu toạ độ cũ nên không còn hợp lệ
+            _undo.Clear();
+            PruneSelection();
+            CancelTransientInteraction();
+            if (_activeStoryIndex >= newZ.Length - 1) _activeStoryIndex = -1;
+
+            EnsureScene3D();
+            if (_isElevationView)
+            {
+                SetElevationView();          // dựng lại danh sách trục + vẽ lại
+            }
+            else if (_is3DMode)
+            {
+                RebuildAll3D();              // giữ nguyên góc nhìn hiện tại
+            }
+            else
+            {
+                Redraw();
+                RebuildAll3D();
+            }
+
+            StoryOptionsChanged?.Invoke(_frame.GetStoryOptions());
+            NotifySummary();
+            NotifySelection();
+            UpdateHintText();
+
+            int kept = colMoves.Count + beamMoves.Count + slabMoves.Count;
+            statusMessage = $"Update: {newX.Length} trục X, {newY.Length} trục Y, {newZ.Length - 1} tầng | giữ {kept} cấu kiện"
+                            + (removed.Count > 0 ? $", xóa {removed.Count} cấu kiện nằm trên trục/tầng đã bỏ" : string.Empty);
             return true;
         }
 

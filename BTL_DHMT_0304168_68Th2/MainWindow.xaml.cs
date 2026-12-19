@@ -102,6 +102,19 @@ namespace BTL_DHMT_0304168_68Th2
                 PropertiesPanel.SetGridStatus(combined);
                 MainStatusBar.SetStatus(combined);
             };
+            PropertiesPanel.UpdateModelRequested += (spanX, spanY, storyHeights) =>
+            {
+                string heights = string.IsNullOrWhiteSpace(storyHeights) ? "3.6 3.6 3.6" : storyHeights;
+                bool ok = MainViewport.TryUpdateGrid(spanX, spanY, heights, out string status);
+                PropertiesPanel.SetGridStatus(status);
+                MainStatusBar.SetStatus(status);
+                if (ok)
+                {
+                    // Combo tầng bị dựng lại → đồng bộ với tầng đang làm việc của viewport
+                    PropertiesPanel.SyncStorySelection(MainViewport.ActiveStoryIndex);
+                    ModelExplorer.SelectStory(MainViewport.ActiveStoryIndex);
+                }
+            };
             PropertiesPanel.ToolModeRequested += mode => MainViewport.SetToolMode(mode);
             PropertiesPanel.StorySelectionChanged += idx => MainViewport.SetActiveStory(idx);
             PropertiesPanel.SectionSizesChanged += (cw, cd, bw, bh, st) => MainViewport.SetSectionSizes(cw, cd, bw, bh, st);

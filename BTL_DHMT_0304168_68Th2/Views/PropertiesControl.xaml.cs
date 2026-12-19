@@ -15,6 +15,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
         private bool _syncingStory;
 
         public event Action<string, string, string>? GenerateModelRequested;
+        public event Action<string, string, string>? UpdateModelRequested;
         public event Action<ViewportToolMode>? ToolModeRequested;
         public event Action<int>? StorySelectionChanged;
         public event Action<double, double, double, double, double>? SectionSizesChanged;
@@ -191,6 +192,13 @@ namespace BTL_DHMT_0304168_68Th2.Views
             RaiseSectionSizes();
             RaiseConcreteGrades();
             GenerateModelRequested?.Invoke(TxtSpanX.Text, TxtSpanY.Text, TxtStoryHeights.Text);
+        }
+
+        private void BtnUpdate_Click(object sender, RoutedEventArgs e)
+        {
+            RaiseSectionSizes();
+            RaiseConcreteGrades();
+            UpdateModelRequested?.Invoke(TxtSpanX.Text, TxtSpanY.Text, TxtStoryHeights.Text);
         }
 
         private void RbTool_Checked(object sender, RoutedEventArgs e)
