@@ -1,0 +1,43 @@
+﻿<UserControl x:Class="BTL_DHMT_0304168_68Th2.Views.PropertiesControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Properties (280 x 360) matching Figma node 151:677 -->
+    <Grid Background="{StaticResource Brush.Surface}">
+        <!-- Trạng thái mặc định -->
+        <StackPanel x:Name="DefaultPropertiesPanel" Margin="10">
+            <TextBlock Text="Properties" FontWeight="SemiBold" Margin="0,0,0,6" />
+            <TextBlock Text="Chọn New Model để nhập nhịp lưới trục."
+                       Foreground="Gray"
+                       TextWrapping="Wrap" />
+        </StackPanel>
+
+        <!-- Form nhập lưới trục khi bấm New Model -->
+        <ScrollViewer x:Name="NewModelGridPanel"
+                      Visibility="Collapsed"
+                      VerticalScrollBarVisibility="Auto"
+                      Padding="10">
+            <StackPanel>
+                <TextBlock Text="New Model - Grid" FontWeight="SemiBold" Margin="0,0,0,8" />
+
+                <TextBlock Text="Nhịp theo X (m):" Margin="0,0,0,4" />
+                <TextBox x:Name="TxtSpanX" Text="6 6 7.2" Margin="0,0,0,8" />
+
+                <TextBlock Text="Nhịp theo Y (m):" Margin="0,0,0,4" />
+                <TextBox x:Name="TxtSpanY" Text="5.4 6 5.4" Margin="0,0,0,10" />
+
+                <TextBlock Text="Chiều cao tầng (m):" Margin="0,0,0,4" />
+                <TextBox x:Name="TxtStoryHeights" Text="3.6 3.6 3.6" Margin="0,0,0,10" />
+
+                <Button Content="Vẽ lưới trục"
+                        Padding="12,4"
+                        HorizontalAlignment="Left"
+                        Click="BtnDraw_Click" />
+
+                <TextBlock x:Name="TxtStatus"
+                           Margin="0,8,0,0"
+                           Foreground="Gray"
+                           TextWrapping="Wrap" />
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

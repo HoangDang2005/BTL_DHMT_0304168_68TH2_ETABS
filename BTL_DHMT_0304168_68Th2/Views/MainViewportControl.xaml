@@ -1,0 +1,20 @@
+<UserControl x:Class="BTL_DHMT_0304168_68Th2.Views.MainViewportControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid x:Name="ViewportHost"
+          Background="{StaticResource Brush.Viewport}"
+          ClipToBounds="True">
+        <!-- Lưới trục 2D -->
+        <Canvas x:Name="GridCanvas"
+                ClipToBounds="True"
+                SizeChanged="GridCanvas_SizeChanged" />
+
+        <!-- Lưới trục 3D -->
+        <Viewport3D x:Name="Viewport3D"
+                    Visibility="Collapsed"
+                    MouseDown="Viewport3D_MouseDown"
+                    MouseMove="Viewport3D_MouseMove"
+                    MouseUp="Viewport3D_MouseUp"
+                    MouseWheel="Viewport3D_MouseWheel" />
+    </Grid>
+</UserControl>
