@@ -79,6 +79,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
         private bool _isBoxSelecting;
         private bool _isPanMode;
         private bool _is3DMode;
+        private bool _isElevationView;
 
         private ViewportToolMode _toolMode = ViewportToolMode.Select;
         private int _activeStoryIndex = -1;
@@ -135,6 +136,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
         public void SetViewMode(bool is3D)
         {
             _is3DMode = is3D;
+            _isElevationView = false;
             GridCanvas.Visibility = is3D ? Visibility.Collapsed : Visibility.Visible;
             Viewport3D.Visibility = is3D ? Visibility.Visible : Visibility.Collapsed;
 
@@ -146,6 +148,30 @@ namespace BTL_DHMT_0304168_68Th2.Views
                 RebuildAll3D();
 
             UpdateHintText();
+        }
+
+        /// <summary>Xem mặt đứng: camera nhìn thẳng theo trục Y, trục X nằm ngang, Z hướng lên.</summary>
+        public void SetElevationView()
+        {
+            SetViewMode(true);
+            _isElevationView = true;
+            FitElevationCamera();
+        }
+
+        private void FitElevationCamera()
+        {
+            FitCamera3D();
+            if (_camera == null) return;
+
+            var (minX, maxX, _, _, minZ, maxZ) = _frame.Bounds();
+            const double fovDeg = 12; // FOV hẹp → gần với phép chiếu song song của mặt đứng
+            _camera.FieldOfView = fovDeg;
+            _yawDeg = -90;   // mắt đặt ở phía -Y, nhìn về +Y
+            _pitchDeg = 0;   // nhìn ngang, không chúi
+            double half = Math.Max(1.0, Math.Max(maxX - minX, maxZ - minZ) / 2.0);
+            _distance = half / Math.Tan(fovDeg / 2.0 * Math.PI / 180.0) * 1.25;
+            _camera.FarPlaneDistance = Math.Max(1000, _distance * 20);
+            UpdateCamera();
         }
 
         public void SetPanMode(bool isPan)
@@ -516,7 +542,9 @@ namespace BTL_DHMT_0304168_68Th2.Views
 
         public void ResetView()
         {
-            if (_is3DMode)
+            if (_is3DMode && _isElevationView)
+                FitElevationCamera();
+            else if (_is3DMode)
                 FitCamera3D();
             else if (_lastXs != null && _lastYs != null)
                 Redraw();

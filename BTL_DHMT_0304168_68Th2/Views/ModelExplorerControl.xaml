@@ -21,7 +21,7 @@
                     BorderThickness="0,0,0,1"
                     Padding="10,7">
                 <Grid>
-                    <TextBlock Text="CÂY MÔ HÌNH"
+                    <TextBlock Text="Model Explorer"
                                FontSize="12"
                                FontWeight="SemiBold"
                                Foreground="{StaticResource Brush.TextMuted}"
@@ -75,8 +75,9 @@
                             </StackPanel>
                         </HierarchicalDataTemplate>
 
-                        <!-- Cấu kiện: biểu tượng và màu đổi theo loại (DataTrigger) -->
-                        <DataTemplate DataType="{x:Type views:ElementTreeNode}">
+                        <!-- Cấu kiện: biểu tượng đổi theo loại; bấm mũi tên để sổ thông tin xuống -->
+                        <HierarchicalDataTemplate DataType="{x:Type views:ElementTreeNode}"
+                                                  ItemsSource="{Binding Properties}">
                             <StackPanel Orientation="Horizontal">
                                 <Path x:Name="Ic"
                                       Data="{StaticResource Icon.Column}"
@@ -90,12 +91,8 @@
                                 <TextBlock Text="{Binding Name}"
                                            Foreground="{StaticResource Brush.Text}"
                                            VerticalAlignment="Center" />
-                                <TextBlock Text="{Binding SectionText}"
-                                           Foreground="{StaticResource Brush.TextMuted}"
-                                           FontSize="11.5"
-                                           VerticalAlignment="Center" />
                             </StackPanel>
-                            <DataTemplate.Triggers>
+                            <HierarchicalDataTemplate.Triggers>
                                 <DataTrigger Binding="{Binding Kind}" Value="Beam">
                                     <Setter TargetName="Ic" Property="Data" Value="{StaticResource Icon.Beam}" />
                                     <Setter TargetName="Ic" Property="Stroke" Value="#EF8A3C" />
@@ -104,8 +101,31 @@
                                     <Setter TargetName="Ic" Property="Data" Value="{StaticResource Icon.Slab}" />
                                     <Setter TargetName="Ic" Property="Stroke" Value="#9CCC65" />
                                 </DataTrigger>
-                            </DataTemplate.Triggers>
+                            </HierarchicalDataTemplate.Triggers>
+                        </HierarchicalDataTemplate>
+
+                        <!-- Dòng thông tin con của cấu kiện: Rộng b, Cao h / Dày t, Mác bê tông -->
+                        <DataTemplate DataType="{x:Type views:PropertyTreeNode}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{Binding Label}"
+                                           Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="12"
+                                           VerticalAlignment="Center" />
+                                <TextBlock Text=":  "
+                                           Foreground="{StaticResource Brush.TextMuted}"
+                                           FontSize="12"
+                                           VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding Value}"
+                                           Foreground="{StaticResource Brush.Text}"
+                                           FontSize="12"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
                         </DataTemplate>
+
+                        <!-- Nhớ trạng thái đóng/mở của từng nút khi cây được dựng lại -->
+                        <Style TargetType="{x:Type TreeViewItem}" BasedOn="{StaticResource {x:Type TreeViewItem}}">
+                            <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+                        </Style>
                     </TreeView.Resources>
                 </TreeView>
             </Grid>

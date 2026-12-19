@@ -21,9 +21,6 @@ namespace BTL_DHMT_0304168_68Th2.Views
         public event Action<string, string, string>? ConcreteGradesChanged;
         public event Action<string?, double?, double?, string?>? EditSelectedRequested;
         public event Action? DeleteSelectedRequested;
-        public event Action? UndoRequested;
-        public event Action? RedoRequested;
-        public event Action? ClearElementsRequested;
 
         public PropertiesControl()
         {
@@ -283,9 +280,5 @@ namespace BTL_DHMT_0304168_68Th2.Views
             string s = text.Trim().Replace(',', '.');
             return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && value >= 0.05;
         }
-
-        private void BtnUndo_Click(object sender, RoutedEventArgs e) => UndoRequested?.Invoke();
-        private void BtnRedo_Click(object sender, RoutedEventArgs e) => RedoRequested?.Invoke();
-        private void BtnClear_Click(object sender, RoutedEventArgs e) => ClearElementsRequested?.Invoke();
     }
 }

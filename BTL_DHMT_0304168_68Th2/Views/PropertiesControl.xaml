@@ -190,20 +190,6 @@
                     <ComboBox x:Name="CmbSlabGrade" SelectionChanged="GradeBox_SelectionChanged" />
                 </StackPanel>
 
-                <UniformGrid Columns="3" Margin="0,0,0,8">
-                    <Button Content="Hoàn tác"
-                            Style="{StaticResource PanelActionBtnStyle}"
-                            Margin="0,0,3,0"
-                            Click="BtnUndo_Click" />
-                    <Button Content="Làm lại"
-                            Style="{StaticResource PanelActionBtnStyle}"
-                            Margin="0,0,3,0"
-                            Click="BtnRedo_Click" />
-                    <Button Content="Xóa hết"
-                            Style="{StaticResource PanelActionBtnStyle}"
-                            Click="BtnClear_Click" />
-                </UniformGrid>
-
                 <!-- Khối chỉnh sửa / xóa cấu kiện đang chọn -->
                 <Border x:Name="SelectionEditorPanel"
                         Visibility="Collapsed"
