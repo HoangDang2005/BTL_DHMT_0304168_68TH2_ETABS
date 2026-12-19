@@ -29,7 +29,8 @@ namespace BTL_DHMT_0304168_68Th2.Views
         private const double SnapThresholdPx = 18;
         private const double DragThresholdPx = 4;
 
-        private double _columnSize = DefaultColumnSize;
+        private double _columnWidth = DefaultColumnSize;
+        private double _columnDepth = DefaultColumnSize;
         private double _beamWidth = DefaultBeamWidth;
         private double _beamHeight = DefaultBeamHeight;
         private double _slabThickness = DefaultSlabThickness;
@@ -90,6 +91,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
         public event Action<IReadOnlyList<StoryOption>>? StoryOptionsChanged;
         public event Action<int, int, int>? ModelSummaryChanged; // (columns, beams, slabs)
         public event Action<IReadOnlyList<IStructuralElement>>? SelectionChanged;
+        public event Action<IReadOnlyList<StoryOption>, IReadOnlyList<IStructuralElement>>? ModelChanged;
 
         public ViewportToolMode CurrentToolMode => _toolMode;
         public int ColumnCount => _frame.Columns.Count;
@@ -180,9 +182,10 @@ namespace BTL_DHMT_0304168_68Th2.Views
             UpdateHintText();
         }
 
-        public void SetSectionSizes(double colSize, double beamWidth, double beamHeight, double slabThickness)
+        public void SetSectionSizes(double colWidth, double colDepth, double beamWidth, double beamHeight, double slabThickness)
         {
-            if (colSize >= 0.05) _columnSize = colSize;
+            if (colWidth >= 0.05) _columnWidth = colWidth;
+            if (colDepth >= 0.05) _columnDepth = colDepth;
             if (beamWidth >= 0.05) _beamWidth = beamWidth;
             if (beamHeight >= 0.05) _beamHeight = beamHeight;
             if (slabThickness >= 0.05) _slabThickness = slabThickness;
@@ -317,6 +320,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
 
             _undo.Do(new BatchCommand(cmds));
             RefreshScene();
+            NotifySummary();
             NotifySelection();
             StatusMessageChanged?.Invoke($"Đã cập nhật {_selected.Count} cấu kiện đang chọn.");
         }
@@ -363,6 +367,15 @@ namespace BTL_DHMT_0304168_68Th2.Views
             _selected.Clear();
             RefreshScene();
             NotifySelection();
+        }
+
+        public void SelectSingleElement(IStructuralElement element)
+        {
+            _selected.Clear();
+            _selected.Add(element);
+            RefreshScene();
+            NotifySelection();
+            StatusMessageChanged?.Invoke($"Đang chọn: {element.TypeName} {element.Name} (Del để xóa, sửa tiết diện ở Properties).");
         }
 
         private void PruneSelection()
@@ -447,7 +460,10 @@ namespace BTL_DHMT_0304168_68Th2.Views
         }
 
         private void NotifySummary()
-            => ModelSummaryChanged?.Invoke(_frame.Columns.Count, _frame.Beams.Count, _frame.Slabs.Count);
+        {
+            ModelSummaryChanged?.Invoke(_frame.Columns.Count, _frame.Beams.Count, _frame.Slabs.Count);
+            ModelChanged?.Invoke(_frame.GetStoryOptions(), _frame.AllElements().ToList());
+        }
 
         private void NotifySelection()
             => SelectionChanged?.Invoke(_selected.ToList());
@@ -1349,17 +1365,18 @@ namespace BTL_DHMT_0304168_68Th2.Views
                 if (!_is3DMode)
                 {
                     Point c = ToScreen(pt.X, pt.Y);
-                    double sizePx = Math.Max(10, _columnSize * _scale + 4);
+                    double wPx = Math.Max(10, _columnWidth * _scale + 4);
+                    double dPx = Math.Max(10, _columnDepth * _scale + 4);
                     var r = new Rectangle
                     {
-                        Width = sizePx,
-                        Height = sizePx,
+                        Width = wPx,
+                        Height = dPx,
                         Fill = allOccupied ? dupBrush : fillBrush,
                         Stroke = allOccupied ? Brushes.OrangeRed : ringBrush,
                         StrokeThickness = 1.5
                     };
-                    Canvas.SetLeft(r, c.X - sizePx / 2);
-                    Canvas.SetTop(r, c.Y - sizePx / 2);
+                    Canvas.SetLeft(r, c.X - wPx / 2);
+                    Canvas.SetTop(r, c.Y - dPx / 2);
                     OverlayCanvas.Children.Add(r);
                 }
                 else
@@ -1387,7 +1404,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
                     {
                         if (z1 > z0 + 1e-4 && !_frame.HasOverlappingColumn(pt.X, pt.Y, z0, z1))
                         {
-                            MeshGeometry3D mesh = FrameExtruder.CreateColumnMesh(pt.X, pt.Y, z0, z1, _columnSize, _columnSize);
+                            MeshGeometry3D mesh = FrameExtruder.CreateColumnMesh(pt.X, pt.Y, z0, z1, _columnWidth, _columnDepth);
                             _previewGroup.Children.Add(new GeometryModel3D(mesh, PreviewMaterial) { BackMaterial = PreviewMaterial });
                         }
                     }
@@ -1597,7 +1614,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
             {
                 foreach (var (z0, z1) in ranges)
                 {
-                    ColumnRecord? col = _frame.CreateColumnRecord(pt.X, pt.Y, z0, z1, _columnSize, _columnSize);
+                    ColumnRecord? col = _frame.CreateColumnRecord(pt.X, pt.Y, z0, z1, _columnWidth, _columnDepth);
                     if (col != null) added.Add(col);
                     else skipped++;
                 }
@@ -1621,7 +1638,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
             NotifySummary();
 
             string skipNote = skipped > 0 ? $" (bỏ qua {skipped} vị trí đã trùng)" : "";
-            StatusMessageChanged?.Invoke($"Đã vẽ {added.Count} cột [{GetActiveStoryLabel()}]{skipNote}.");
+            StatusMessageChanged?.Invoke($"Đã vẽ {added.Count} cột ({added[0].Width * 1000:0}x{added[0].Depth * 1000:0} mm) [{GetActiveStoryLabel()}]{skipNote}.");
         }
 
         private void CommitBeam(P2 a, P2 b)

@@ -17,7 +17,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
         public event Action<string, string, string>? GenerateModelRequested;
         public event Action<ViewportToolMode>? ToolModeRequested;
         public event Action<int>? StorySelectionChanged;
-        public event Action<double, double, double, double>? SectionSizesChanged;
+        public event Action<double, double, double, double, double>? SectionSizesChanged;
         public event Action<string?, double?, double?>? EditSelectedRequested;
         public event Action? DeleteSelectedRequested;
         public event Action? UndoRequested;
@@ -61,6 +61,16 @@ namespace BTL_DHMT_0304168_68Th2.Views
             _syncingStory = true;
             CmbStory.ItemsSource = options;
             CmbStory.SelectedIndex = options.Count > 0 ? 0 : -1;
+            _syncingStory = false;
+        }
+
+        public void SyncStorySelection(int storyIndex)
+        {
+            if (CmbStory.ItemsSource is not IEnumerable<StoryOption> items) return;
+            StoryOption? target = items.FirstOrDefault(o => o.Index == storyIndex);
+            if (target == null) return;
+            _syncingStory = true;
+            CmbStory.SelectedItem = target;
             _syncingStory = false;
         }
 
@@ -191,12 +201,13 @@ namespace BTL_DHMT_0304168_68Th2.Views
 
         private void RaiseSectionSizes()
         {
-            if (TryParsePositive(TxtColSize?.Text, out double colSize) &&
+            if (TryParsePositive(TxtColWidth?.Text, out double colW) &&
+                TryParsePositive(TxtColDepth?.Text, out double colD) &&
                 TryParsePositive(TxtBeamWidth?.Text, out double beamW) &&
                 TryParsePositive(TxtBeamHeight?.Text, out double beamH) &&
                 TryParsePositive(TxtSlabThickness?.Text, out double slabT))
             {
-                SectionSizesChanged?.Invoke(colSize, beamW, beamH, slabT);
+                SectionSizesChanged?.Invoke(colW, colD, beamW, beamH, slabT);
             }
         }
 

@@ -143,20 +143,24 @@
 
                 <UniformGrid Columns="2" Margin="0,0,0,8">
                     <StackPanel Margin="0,0,4,4">
-                        <TextBlock Text="Cột a (m)" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" Margin="0,0,0,2" />
-                        <TextBox x:Name="TxtColSize" Text="0.40" TextChanged="SectionBox_TextChanged" />
+                        <TextBlock Text="Cột b (m)" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" Margin="0,0,0,2" />
+                        <TextBox x:Name="TxtColWidth" Text="0.40" TextChanged="SectionBox_TextChanged" />
                     </StackPanel>
                     <StackPanel Margin="0,0,0,4">
-                        <TextBlock Text="Dày sàn t (m)" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" Margin="0,0,0,2" />
-                        <TextBox x:Name="TxtSlabThickness" Text="0.12" TextChanged="SectionBox_TextChanged" />
+                        <TextBlock Text="Cột h (m)" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" Margin="0,0,0,2" />
+                        <TextBox x:Name="TxtColDepth" Text="0.40" TextChanged="SectionBox_TextChanged" />
                     </StackPanel>
-                    <StackPanel Margin="0,0,4,0">
+                    <StackPanel Margin="0,0,4,4">
                         <TextBlock Text="Dầm b (m)" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" Margin="0,0,0,2" />
                         <TextBox x:Name="TxtBeamWidth" Text="0.22" TextChanged="SectionBox_TextChanged" />
                     </StackPanel>
-                    <StackPanel>
+                    <StackPanel Margin="0,0,0,4">
                         <TextBlock Text="Dầm h (m)" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" Margin="0,0,0,2" />
                         <TextBox x:Name="TxtBeamHeight" Text="0.40" TextChanged="SectionBox_TextChanged" />
+                    </StackPanel>
+                    <StackPanel Margin="0,0,4,0">
+                        <TextBlock Text="Dày sàn t (m)" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" Margin="0,0,0,2" />
+                        <TextBox x:Name="TxtSlabThickness" Text="0.12" TextChanged="SectionBox_TextChanged" />
                     </StackPanel>
                 </UniformGrid>
 

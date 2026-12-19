@@ -55,12 +55,25 @@ namespace BTL_DHMT_0304168_68Th2
                 MainStatusBar.SetStatus(locked ? "Model Locked" : "Model Unlocked");
             MainToolbar.ToolSelected += HandleToolSelected;
 
-            // Viewport -> Properties / StatusBar
+            // Viewport -> ModelExplorer / Properties / StatusBar
             MainViewport.StatusMessageChanged += msg => MainStatusBar.SetStatus(msg);
             MainViewport.ToolModeChanged += mode => PropertiesPanel.SyncToolMode(mode);
             MainViewport.StoryOptionsChanged += options => PropertiesPanel.SetStoryOptions(options);
             MainViewport.ModelSummaryChanged += (cols, beams, slabs) => PropertiesPanel.SetModelSummary(cols, beams, slabs);
-            MainViewport.SelectionChanged += selected => PropertiesPanel.UpdateSelection(selected);
+            MainViewport.ModelChanged += (stories, elements) => ModelExplorer.UpdateModel(stories, elements);
+            MainViewport.SelectionChanged += selected =>
+            {
+                PropertiesPanel.UpdateSelection(selected);
+                ModelExplorer.SyncSelection(selected);
+            };
+
+            // ModelExplorer -> Viewport / Properties
+            ModelExplorer.ElementSelected += el => MainViewport.SelectSingleElement(el);
+            ModelExplorer.StorySelected += idx =>
+            {
+                MainViewport.SetActiveStory(idx);
+                PropertiesPanel.SyncStorySelection(idx);
+            };
 
             // Properties -> Viewport
             PropertiesPanel.GenerateModelRequested += (spanX, spanY, storyHeights) =>
@@ -84,7 +97,7 @@ namespace BTL_DHMT_0304168_68Th2
             };
             PropertiesPanel.ToolModeRequested += mode => MainViewport.SetToolMode(mode);
             PropertiesPanel.StorySelectionChanged += idx => MainViewport.SetActiveStory(idx);
-            PropertiesPanel.SectionSizesChanged += (col, bw, bh, st) => MainViewport.SetSectionSizes(col, bw, bh, st);
+            PropertiesPanel.SectionSizesChanged += (cw, cd, bw, bh, st) => MainViewport.SetSectionSizes(cw, cd, bw, bh, st);
             PropertiesPanel.EditSelectedRequested += (name, d1, d2) => MainViewport.ApplyEditToSelected(name, d1, d2);
             PropertiesPanel.DeleteSelectedRequested += () => MainViewport.DeleteSelected();
             PropertiesPanel.UndoRequested += () => MainViewport.Undo();
