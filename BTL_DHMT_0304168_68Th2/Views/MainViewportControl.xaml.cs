@@ -2153,21 +2153,69 @@ namespace BTL_DHMT_0304168_68Th2.Views
         // HỖ TRỢ ĐỌC DỮ LIỆU
         // =====================================================================
 
-        private static bool TryParseSpans(string text, out double[] spans)
+        private static readonly char[] SpacingDelimiters = { ';', ' ', '\t', '\n', '\r' };
+
+        private static bool TryParseSpans(string? text, out double[] spans, double unitScale = 1.0)
         {
             spans = Array.Empty<double>();
-            string[] parts = text.Split(new[] { ' ', ';', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length == 0) return false;
+            if (string.IsNullOrWhiteSpace(text)) return false;
 
-            var values = new double[parts.Length];
-            for (int i = 0; i < parts.Length; i++)
+            string[] tokens = text.Split(SpacingDelimiters, StringSplitOptions.RemoveEmptyEntries);
+            if (tokens.Length == 0) return false;
+
+            var values = new List<double>(tokens.Length);
+            foreach (string raw in tokens)
             {
-                string s = parts[i].Replace(',', '.');
-                if (!double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out values[i]) || values[i] <= 0)
-                    return false;
+                // Tách theo dấu phẩy CHỈ khi không phải dạng số thập phân (vd: "6, 4.5" vs "3,6")
+                foreach (string item in SplitCommaOutsideDecimals(raw))
+                {
+                    string t = item.Trim().ToLowerInvariant().Replace('*', 'x');
+                    if (string.IsNullOrEmpty(t)) continue;
+
+                    int count = 1;
+                    int ix = t.IndexOf('x');
+                    if (ix >= 0)
+                    {
+                        if (ix == 0 || ix == t.Length - 1) return false;
+                        if (!int.TryParse(t[..ix], NumberStyles.Integer, CultureInfo.InvariantCulture, out count) || count < 1)
+                            return false;
+                        t = t[(ix + 1)..];
+                    }
+
+                    t = t.Replace(',', '.');
+                    if (!double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) || v <= 0)
+                        return false;
+
+                    double scaled = v * unitScale;
+                    for (int k = 0; k < count; k++)
+                        values.Add(scaled);
+                }
             }
-            spans = values;
-            return true;
+
+            spans = values.ToArray();
+            return spans.Length > 0;
+        }
+
+        private static IEnumerable<string> SplitCommaOutsideDecimals(string token)
+        {
+            int start = 0;
+            for (int i = 0; i < token.Length; i++)
+            {
+                if (token[i] != ',') continue;
+
+                bool prevIsDigit = i > 0 && char.IsDigit(token[i - 1]);
+                bool nextIsDigit = i + 1 < token.Length && char.IsDigit(token[i + 1]);
+
+                // Nếu nằm giữa 2 chữ số (vd: 3,6 hoặc 5x3,6) -> coi là dấu thập phân
+                if (prevIsDigit && nextIsDigit)
+                    continue;
+
+                yield return token[start..i];
+                start = i + 1;
+            }
+
+            if (start < token.Length)
+                yield return token[start..];
         }
 
         private static double[] Accumulate(double[] spans)
