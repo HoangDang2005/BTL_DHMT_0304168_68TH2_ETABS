@@ -3,10 +3,89 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:local="clr-namespace:BTL_DHMT_0304168_68Th2"
+        xmlns:views="clr-namespace:BTL_DHMT_0304168_68Th2.Views"
         mc:Ignorable="d"
-        Title="MainWindow" Height="450" Width="800">
-    <Grid>
+        Title="MiniProject3D - ETABS"
+        Width="1296"
+        Height="839"
+        MinWidth="960"
+        MinHeight="600"
+        UseLayoutRounding="True"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource Brush.Background}"
+        Foreground="{StaticResource Brush.Text}"
+        FontFamily="{StaticResource Font.Family}"
+        FontSize="{StaticResource Font.Body}">
 
+    <Grid>
+        <Grid.RowDefinitions>
+            <!-- Top Menu Bar (1280 x 32) -->
+            <RowDefinition Height="32" />
+            <!-- Toolbar (1280 x 48) -->
+            <RowDefinition Height="48" />
+            <!-- Workspace: Left Panels (280 x 696) + Main Viewport (1000 x 696) -->
+            <RowDefinition Height="*" />
+            <!-- Status Bar (1280 x 24) -->
+            <RowDefinition Height="24" />
+        </Grid.RowDefinitions>
+
+        <!-- 1. Top Menu Bar (1280 x 32) -->
+        <views:TopMenuBarControl x:Name="TopMenuBar" Grid.Row="0" />
+
+        <!-- 2. Toolbar (1280 x 48) -->
+        <views:ToolbarControl x:Name="MainToolbar" Grid.Row="1" />
+
+        <!-- Workspace Body -->
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="ColLeftPanel" Width="280" MinWidth="180" MaxWidth="480" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Column (280 x 696): Model Explorer (280 x 336) + Properties (280 x 360) -->
+            <Border x:Name="LeftPanelContainer"
+                    Grid.Column="0"
+                    BorderBrush="{StaticResource Brush.Border}"
+                    BorderThickness="0,0,1,0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition x:Name="RowModelExplorer" Height="336*" MinHeight="120" />
+                        <RowDefinition Height="1" />
+                        <RowDefinition x:Name="RowProperties" Height="360*" MinHeight="120" />
+                    </Grid.RowDefinitions>
+
+                    <!-- 3. Model Explorer (280 x 336) -->
+                    <views:ModelExplorerControl x:Name="ModelExplorer" Grid.Row="0" />
+
+                    <!-- Horizontal Divider / Splitter -->
+                    <Border Grid.Row="1" Background="{StaticResource Brush.Border}" />
+                    <GridSplitter Grid.Row="1"
+                                  Height="5"
+                                  Margin="0,-2"
+                                  HorizontalAlignment="Stretch"
+                                  VerticalAlignment="Center"
+                                  Background="Transparent"
+                                  Cursor="SizeNS" />
+
+                    <!-- 4. Properties (280 x 360) -->
+                    <views:PropertiesControl x:Name="PropertiesPanel" Grid.Row="2" />
+                </Grid>
+            </Border>
+
+            <!-- Vertical Splitter -->
+            <GridSplitter Grid.Column="0"
+                          Width="5"
+                          Margin="0,0,-2,0"
+                          HorizontalAlignment="Right"
+                          VerticalAlignment="Stretch"
+                          Background="Transparent"
+                          Cursor="SizeWE" />
+
+            <!-- 5. Main Viewport (1000 x 696) -->
+            <views:MainViewportControl x:Name="MainViewport" Grid.Column="1" />
+        </Grid>
+
+        <!-- 6. Status Bar (1280 x 24) -->
+        <views:StatusBarControl x:Name="MainStatusBar" Grid.Row="3" Margin="0,0,0,0" />
     </Grid>
 </Window>

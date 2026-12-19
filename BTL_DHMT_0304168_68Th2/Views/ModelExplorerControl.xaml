@@ -1,0 +1,8 @@
+<UserControl x:Class="BTL_DHMT_0304168_68Th2.Views.ModelExplorerControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Model Explorer (280 x 336) matching Figma node 151:676 -->
+    <Border Background="{StaticResource Brush.Surface}"
+            BorderBrush="{StaticResource Brush.Border}"
+            BorderThickness="1" />
+</UserControl>

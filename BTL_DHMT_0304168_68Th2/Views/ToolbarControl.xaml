@@ -1,0 +1,203 @@
+<UserControl x:Class="BTL_DHMT_0304168_68Th2.Views.ToolbarControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:BTL_DHMT_0304168_68Th2.Controls"
+             Height="{StaticResource Size.Tool}">
+    <!-- Toolbar (1280 x 48) matching Figma node 57:354 -->
+    <Border Background="{StaticResource Brush.Surface}"
+            BorderBrush="{StaticResource Brush.Border}"
+            BorderThickness="0,1,0,1">
+        <ScrollViewer HorizontalScrollBarVisibility="Auto"
+                      VerticalScrollBarVisibility="Disabled">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <!-- 1. New file -->
+                <Button Style="{StaticResource ToolbarIconButtonStyle}" ToolTip="New Model (Ctrl+N)" Click="OnNewModelClick">
+                    <controls:SvgIcon Source="Assets/Icons/01_new_file.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+
+                <!-- 2. Open model -->
+                <Button Style="{StaticResource ToolbarIconButtonStyle}" ToolTip="Open Model (Ctrl+O)" Click="OnActionClick" Tag="Open...">
+                    <controls:SvgIcon Source="Assets/Icons/02_open_model.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+
+                <!-- 3. Save -->
+                <Button Style="{StaticResource ToolbarIconButtonStyle}" ToolTip="Save (Ctrl+S)" Click="OnActionClick" Tag="Save">
+                    <controls:SvgIcon Source="Assets/Icons/03_save.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+
+                <!-- 4. Undo -->
+                <Button Style="{StaticResource ToolbarIconButtonStyle}" ToolTip="Undo (Ctrl+Z)" Click="OnActionClick" Tag="Undo">
+                    <controls:SvgIcon Source="Assets/Icons/04_undo.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+
+                <!-- 5. Redo -->
+                <Button Style="{StaticResource ToolbarIconButtonStyle}" ToolTip="Redo (Ctrl+Y)" Click="OnActionClick" Tag="Redo">
+                    <controls:SvgIcon Source="Assets/Icons/05_redo.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+
+                <!-- 6. Refresh Window / Reshape -->
+                <Button Style="{StaticResource ToolbarIconButtonStyle}" ToolTip="Reshape / Refresh Window" Click="OnToolSelectClick" Tag="Reshape Object">
+                    <controls:SvgIcon Source="Assets/Icons/06_refresh_window.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+
+                <!-- 7. Lock model -->
+                <ToggleButton x:Name="BtnLockModel" Style="{StaticResource ToolbarIconToggleStyle}" ToolTip="Lock Model" Click="OnLockToggleClick">
+                    <controls:SvgIcon Source="Assets/Icons/07_lock_model.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" />
+                </ToggleButton>
+
+                <!-- 8. Run analysis -->
+                <Button Style="{StaticResource ToolbarIconButtonStyle}" ToolTip="Run Analysis (F5)" Click="OnRunAnalysisClick">
+                    <controls:SvgIcon Source="Assets/Icons/08_run_analysis.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+
+                <!-- 9. Zoom window -->
+                <Button Style="{StaticResource ToolbarIconButtonStyle}" ToolTip="Rubber Band Zoom" Click="OnZoomClick" Tag="Window">
+                    <controls:SvgIcon Source="Assets/Icons/09_zoom_window.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+
+                <!-- 10. Previous zoom -->
+                <Button Style="{StaticResource ToolbarIconButtonStyle}" ToolTip="Previous Zoom" Click="OnZoomClick" Tag="Previous">
+                    <controls:SvgIcon Source="Assets/Icons/10_previous_zoom.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+
+                <!-- 11. Pan -->
+                <ToggleButton x:Name="BtnPanMode" Style="{StaticResource ToolbarIconToggleStyle}" ToolTip="Pan" Click="OnPanModeClick">
+                    <controls:SvgIcon Source="Assets/Icons/11_pan.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" />
+                </ToggleButton>
+
+                <!-- 12. Walk view -->
+                <ToggleButton x:Name="BtnWalkMode" Style="{StaticResource ToolbarIconToggleStyle}" ToolTip="Rotate / Walk View" Click="OnWalkModeClick">
+                    <controls:SvgIcon Source="Assets/Icons/12_walk_view.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" />
+                </ToggleButton>
+
+                <!-- 13. 3-d -->
+                <Button Style="{StaticResource ToolbarIconButtonStyle}" ToolTip="Set 3D View" Click="OnViewPresetClick" Tag="3D">
+                    <TextBlock Text="3-d" FontSize="14" FontWeight="Regular" />
+                </Button>
+
+                <!-- 14. pln -->
+                <Button Style="{StaticResource ToolbarIconButtonStyle}" ToolTip="Set Plan View" Click="OnViewPresetClick" Tag="Plan">
+                    <TextBlock Text="pln" FontSize="14" FontWeight="Regular" />
+                </Button>
+
+                <!-- 15. elv -->
+                <Button Style="{StaticResource ToolbarIconButtonStyle}" ToolTip="Set Elevation View" Click="OnViewPresetClick" Tag="Elevation">
+                    <TextBlock Text="elv" FontSize="12" FontWeight="Regular" />
+                </Button>
+
+                <!-- 16. nd -->
+                <Button Style="{StaticResource ToolbarIconButtonStyle}" ToolTip="Show Undeformed Shape" Click="OnViewPresetClick" Tag="Undeformed">
+                    <TextBlock Text="nd" FontSize="14" FontWeight="Regular" />
+                </Button>
+
+                <!-- 17. Refresh view -->
+                <Button Style="{StaticResource ToolbarIconButtonStyle}" ToolTip="Restore Full View / Refresh" Click="OnViewPresetClick" Tag="Reset">
+                    <controls:SvgIcon Source="Assets/Icons/17_refresh_view.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+
+                <!-- 18. Perspective Toggle -->
+                <ToggleButton x:Name="BtnPerspective" Style="{StaticResource ToolbarIconToggleStyle}" ToolTip="Perspective Toggle" Click="OnTogglePerspectiveClick">
+                    <controls:SvgIcon Source="Assets/Icons/18_perspective_toggle.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" />
+                </ToggleButton>
+
+                <!-- 19. Story up -->
+                <Button Style="{StaticResource ToolbarIconButtonStyle}" ToolTip="Move Up One Story" Click="OnStoryStepClick" Tag="1">
+                    <controls:SvgIcon Source="Assets/Icons/19_story_up.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+
+                <!-- 20. Story down -->
+                <Button Style="{StaticResource ToolbarIconButtonStyle}" ToolTip="Move Down One Story" Click="OnStoryStepClick" Tag="-1">
+                    <controls:SvgIcon Source="Assets/Icons/20_story_down.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+
+                <!-- 21. Display options -->
+                <Button Style="{StaticResource ToolbarIconButtonStyle}" ToolTip="Set Display Options" Click="OnActionClick" Tag="Set Display Options">
+                    <controls:SvgIcon Source="Assets/Icons/21_display_options.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+
+                <!-- 22. Extruded View Toggle -->
+                <ToggleButton x:Name="BtnExtrude" Style="{StaticResource ToolbarIconToggleStyle}" ToolTip="Extruded View Toggle" Click="OnToggleExtrudeClick">
+                    <controls:SvgIcon Source="Assets/Icons/22_extruded_view_toggle.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" />
+                </ToggleButton>
+
+                <!-- 23. Display Joint Load Assigns -->
+                <ToggleButton x:Name="BtnJointLoads" Style="{StaticResource ToolbarIconToggleStyle}" ToolTip="Display Joint Load Assigns" Click="OnToggleJointLoadsClick">
+                    <controls:SvgIcon Source="Assets/Icons/23_display_joint_load.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" />
+                </ToggleButton>
+
+                <!-- 24. Display Frame Load Assigns -->
+                <ToggleButton x:Name="BtnFrameLoads" Style="{StaticResource ToolbarIconToggleStyle}" ToolTip="Display Frame Load Assigns" Click="OnToggleFrameLoadsClick">
+                    <controls:SvgIcon Source="Assets/Icons/24_display_frame_load.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" />
+                </ToggleButton>
+
+                <!-- 25. Display Shell Load Assigns -->
+                <ToggleButton x:Name="BtnShellLoads" Style="{StaticResource ToolbarIconToggleStyle}" ToolTip="Display Shell Load Assigns" Click="OnToggleShellLoadsClick">
+                    <controls:SvgIcon Source="Assets/Icons/25_display_shell_load.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" />
+                </ToggleButton>
+
+                <!-- 26. Display Frame/Pier/Spandrel Forces -->
+                <Button Style="{StaticResource ToolbarIconButtonStyle}" ToolTip="Display Frame/Pier/Spandrel/Link Forces" Click="OnActionClick" Tag="Frame/Pier/Spandrel/Link Forces">
+                    <controls:SvgIcon Source="Assets/Icons/26_display_frame_pier.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+
+                <!-- 27. Steel Frame Design (I section) -->
+                <Button Style="{StaticResource ToolbarIconButtonStyle}" ToolTip="Steel Frame Design" Click="OnActionClick" Tag="Steel Frame Design">
+                    <controls:SvgIcon Source="Assets/Icons/27_i_section.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+
+                <!-- 28. Concrete Frame Design -->
+                <Button Style="{StaticResource ToolbarIconButtonStyle}" ToolTip="Concrete Frame Design" Click="OnActionClick" Tag="Concrete Frame Design">
+                    <controls:SvgIcon Source="Assets/Icons/28_concrete_frame_design.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+
+                <!-- 29. Composite Column Design -->
+                <Button Style="{StaticResource ToolbarIconButtonStyle}" ToolTip="Composite Column Design" Click="OnActionClick" Tag="Composite Column Design">
+                    <controls:SvgIcon Source="Assets/Icons/29_composite_column_design.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+
+                <!-- 30. Steel Joist Design -->
+                <Button Style="{StaticResource ToolbarIconButtonStyle}" ToolTip="Steel Joist Design" Click="OnActionClick" Tag="Steel Joist Design">
+                    <controls:SvgIcon Source="Assets/Icons/30_steel_joist_design.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+
+                <!-- 31. Shear Wall Design -->
+                <Button Style="{StaticResource ToolbarIconButtonStyle}" ToolTip="Shear Wall Design" Click="OnActionClick" Tag="Shear Wall Design">
+                    <controls:SvgIcon Source="Assets/Icons/31_shear_wall_design.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+
+                <!-- 32. Concrete Slab Design -->
+                <Button Style="{StaticResource ToolbarIconButtonStyle}" ToolTip="Concrete Slab Design" Click="OnActionClick" Tag="Concrete Slab Design">
+                    <controls:SvgIcon Source="Assets/Icons/32_concrete_slab_design.svg"
+                                      Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                </Button>
+            </StackPanel>
+        </ScrollViewer>
+    </Border>
+</UserControl>

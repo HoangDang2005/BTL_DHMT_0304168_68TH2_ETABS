@@ -1,0 +1,151 @@
+<UserControl x:Class="BTL_DHMT_0304168_68Th2.Views.TopMenuBarControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Height="{StaticResource Size.MenuBar}">
+    <Border Background="{StaticResource Brush.Surface}"
+            BorderBrush="{StaticResource Brush.Border}"
+            BorderThickness="0,0,0,1"
+            Padding="8,0">
+        <Menu ItemContainerStyle="{StaticResource TopMenuItemStyle}">
+            <MenuItem Header="File">
+                <MenuItem Header="Open..." InputGestureText="Ctrl+O" Click="OnMenuActionClick" Tag="Open Model" />
+                <MenuItem Header="Save" InputGestureText="Ctrl+S" Click="OnMenuActionClick" Tag="Save Model" />
+                <Separator Style="{StaticResource DarkMenuSeparatorStyle}" />
+                <MenuItem Header="Import">
+                    <MenuItem Header="ETABS .e2k Text File..." Click="OnMenuActionClick" Tag="Import .e2k" />
+                    <MenuItem Header="DXF/DWG Architectural Plan..." Click="OnMenuActionClick" Tag="Import DXF" />
+                </MenuItem>
+                <MenuItem Header="Export">
+                    <MenuItem Header="ETABS .e2k Text File..." Click="OnMenuActionClick" Tag="Export .e2k" />
+                </MenuItem>
+                <Separator Style="{StaticResource DarkMenuSeparatorStyle}" />
+                <MenuItem Header="Exit" InputGestureText="Alt+F4" Click="OnExitClick" />
+            </MenuItem>
+
+            <MenuItem Header="Edit">
+                <MenuItem Header="Undo" InputGestureText="Ctrl+Z" Click="OnMenuActionClick" Tag="Undo" />
+                <MenuItem Header="Redo" InputGestureText="Ctrl+Y" Click="OnMenuActionClick" Tag="Redo" />
+                <Separator Style="{StaticResource DarkMenuSeparatorStyle}" />
+                <MenuItem Header="Edit Stories and Grid Systems..." Click="OnMenuActionClick" Tag="Edit Stories &amp; Grids" />
+                <MenuItem Header="Replicate..." InputGestureText="Ctrl+R" Click="OnMenuActionClick" Tag="Replicate" />
+                <MenuItem Header="Delete" InputGestureText="Del" Click="OnMenuActionClick" Tag="Delete" />
+            </MenuItem>
+
+            <MenuItem Header="View">
+                <MenuItem Header="Set 3D View..." Click="OnViewPresetClick" Tag="3D" />
+                <MenuItem Header="Set Plan View..." Click="OnViewPresetClick" Tag="Plan" />
+                <MenuItem Header="Set Elevation View..." Click="OnViewPresetClick" Tag="Elevation" />
+                <Separator Style="{StaticResource DarkMenuSeparatorStyle}" />
+                <MenuItem Header="Zoom In" Click="OnZoomClick" Tag="In" />
+                <MenuItem Header="Zoom Out" Click="OnZoomClick" Tag="Out" />
+                <MenuItem Header="Restore Full View" Click="OnViewPresetClick" Tag="Reset" />
+                <Separator Style="{StaticResource DarkMenuSeparatorStyle}" />
+                <MenuItem x:Name="MenuExtrudedView" Header="Extruded View" IsCheckable="True" IsChecked="True" Click="OnToggleVisualClick" Tag="Extrude" />
+                <MenuItem x:Name="MenuShowGrid" Header="Show Grid System" IsCheckable="True" IsChecked="True" Click="OnToggleVisualClick" Tag="Grid" />
+                <MenuItem x:Name="MenuShowSlabs" Header="Show Slabs" IsCheckable="True" IsChecked="True" Click="OnToggleVisualClick" Tag="Slabs" />
+            </MenuItem>
+
+            <MenuItem Header="Define">
+                <MenuItem Header="Material Properties..." Click="OnMenuActionClick" Tag="Define Materials" />
+                <MenuItem Header="Section Properties">
+                    <MenuItem Header="Frame Sections..." Click="OnMenuActionClick" Tag="Frame Sections" />
+                    <MenuItem Header="Slab Sections..." Click="OnMenuActionClick" Tag="Slab Sections" />
+                    <MenuItem Header="Wall Sections..." Click="OnMenuActionClick" Tag="Wall Sections" />
+                </MenuItem>
+                <MenuItem Header="Load Patterns..." Click="OnMenuActionClick" Tag="Load Patterns" />
+                <MenuItem Header="Load Combinations..." Click="OnMenuActionClick" Tag="Load Combinations" />
+            </MenuItem>
+
+            <MenuItem Header="Draw">
+                <MenuItem Header="Draw Joint Objects" Click="OnToolSelectedClick" Tag="Draw Joint" />
+                <MenuItem Header="Draw Beam/Column/Brace Objects" Click="OnToolSelectedClick" Tag="Draw Beam/Column/Brace" />
+                <MenuItem Header="Draw Floor/Wall Objects" Click="OnToolSelectedClick" Tag="Draw Floor/Wall" />
+                <MenuItem Header="Draw Tendons" Click="OnToolSelectedClick" Tag="Draw Tendons" />
+            </MenuItem>
+
+            <MenuItem Header="Select">
+                <MenuItem Header="Select">
+                    <MenuItem Header="Object Type..." Click="OnMenuActionClick" Tag="Select by Object Type" />
+                    <MenuItem Header="Properties..." Click="OnMenuActionClick" Tag="Select by Properties" />
+                    <MenuItem Header="Stories..." Click="OnMenuActionClick" Tag="Select by Stories" />
+                </MenuItem>
+                <MenuItem Header="Deselect">
+                    <MenuItem Header="All" Click="OnMenuActionClick" Tag="Deselect All" />
+                    <MenuItem Header="Previous Selection" Click="OnMenuActionClick" Tag="Deselect Previous" />
+                </MenuItem>
+                <MenuItem Header="Invert Selection" Click="OnMenuActionClick" Tag="Invert Selection" />
+            </MenuItem>
+
+            <MenuItem Header="Assign">
+                <MenuItem Header="Joint">
+                    <MenuItem Header="Restraints..." Click="OnMenuActionClick" Tag="Assign Joint Restraints" />
+                </MenuItem>
+                <MenuItem Header="Frame">
+                    <MenuItem Header="Section Property..." Click="OnMenuActionClick" Tag="Assign Frame Section" />
+                    <MenuItem Header="Releases/Partial Fixity..." Click="OnMenuActionClick" Tag="Assign Releases" />
+                </MenuItem>
+                <MenuItem Header="Shell">
+                    <MenuItem Header="Slab Section..." Click="OnMenuActionClick" Tag="Assign Slab Section" />
+                    <MenuItem Header="Diaphragms..." Click="OnMenuActionClick" Tag="Assign Diaphragm" />
+                </MenuItem>
+                <MenuItem Header="Frame Loads" Click="OnMenuActionClick" Tag="Assign Frame Loads" />
+                <MenuItem Header="Shell Loads" Click="OnMenuActionClick" Tag="Assign Shell Loads" />
+            </MenuItem>
+
+            <MenuItem Header="Analyze">
+                <MenuItem Header="Run Analysis" InputGestureText="F5" Click="OnRunAnalysisClick" />
+                <MenuItem Header="Check Model..." Click="OnMenuActionClick" Tag="Check Model" />
+                <MenuItem Header="Set Load Cases to Run..." Click="OnMenuActionClick" Tag="Load Cases to Run" />
+            </MenuItem>
+
+            <MenuItem Header="Display">
+                <MenuItem Header="Undeformed Shape" InputGestureText="F4" Click="OnViewPresetClick" Tag="Undeformed" />
+                <MenuItem Header="Deformed Shape..." InputGestureText="F6" Click="OnMenuActionClick" Tag="Deformed Shape" />
+                <MenuItem Header="Force/Stress Diagrams">
+                    <MenuItem Header="Frame/Pier/Spandrel/Link Forces..." Click="OnMenuActionClick" Tag="Frame Forces" />
+                    <MenuItem Header="Shell Stresses/Forces..." Click="OnMenuActionClick" Tag="Shell Stresses" />
+                </MenuItem>
+                <MenuItem Header="Show Object Assigns" Click="OnMenuActionClick" Tag="Object Assigns" />
+                <MenuItem Header="Load Assigns" Click="OnMenuActionClick" Tag="Load Assigns" />
+            </MenuItem>
+
+            <MenuItem Header="Design">
+                <MenuItem Header="Concrete Frame Design" Click="OnMenuActionClick" Tag="Concrete Frame Design" />
+                <MenuItem Header="Steel Frame Design" Click="OnMenuActionClick" Tag="Steel Frame Design" />
+                <MenuItem Header="Composite Beam Design" Click="OnMenuActionClick" Tag="Composite Beam Design" />
+                <MenuItem Header="Composite Column Design" Click="OnMenuActionClick" Tag="Composite Column Design" />
+                <MenuItem Header="Steel Joist Design" Click="OnMenuActionClick" Tag="Steel Joist Design" />
+                <MenuItem Header="Shear Wall Design" Click="OnMenuActionClick" Tag="Shear Wall Design" />
+                <MenuItem Header="Concrete Slab Design" Click="OnMenuActionClick" Tag="Concrete Slab Design" />
+            </MenuItem>
+
+            <MenuItem Header="Detailing">
+                <MenuItem Header="Detailing Preferences..." Click="OnMenuActionClick" Tag="Detailing Preferences" />
+                <MenuItem Header="Show Drawing Sheets..." Click="OnMenuActionClick" Tag="Drawing Sheets" />
+            </MenuItem>
+
+            <MenuItem Header="Options">
+                <MenuItem Header="Graphics Mode">
+                    <MenuItem Header="DirectX / Hardware 3D" IsChecked="True" Click="OnMenuActionClick" Tag="Graphics Mode: Hardware 3D" />
+                    <MenuItem Header="Standard GDI+" Click="OnMenuActionClick" Tag="Graphics Mode: Standard" />
+                </MenuItem>
+                <MenuItem Header="Colors">
+                    <MenuItem Header="Dark Slate Theme (Active)" IsChecked="True" Click="OnMenuActionClick" Tag="Colors: Dark Slate" />
+                </MenuItem>
+                <Separator Style="{StaticResource DarkMenuSeparatorStyle}" />
+                <MenuItem Header="Show Model Explorer" IsCheckable="True" IsChecked="True" Click="OnTogglePanelClick" Tag="Explorer" />
+                <MenuItem Header="Show Properties Panel" IsCheckable="True" IsChecked="True" Click="OnTogglePanelClick" Tag="Properties" />
+            </MenuItem>
+
+            <MenuItem Header="Tools">
+                <MenuItem Header="Add/Show Plugins..." Click="OnMenuActionClick" Tag="Plugins" />
+                <MenuItem Header="Unit Conversion Calculator..." Click="OnMenuActionClick" Tag="Unit Calculator" />
+            </MenuItem>
+
+            <MenuItem Header="Help">
+                <MenuItem Header="Documentation" Click="OnMenuActionClick" Tag="Documentation" />
+                <MenuItem Header="About MiniProject3D - ETABS" Click="OnAboutClick" />
+            </MenuItem>
+        </Menu>
+    </Border>
+</UserControl>

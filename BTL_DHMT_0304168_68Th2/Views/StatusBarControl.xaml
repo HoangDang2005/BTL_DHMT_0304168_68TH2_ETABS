@@ -1,0 +1,31 @@
+<UserControl x:Class="BTL_DHMT_0304168_68Th2.Views.StatusBarControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Height="{StaticResource Size.Status}">
+    <!-- Status Bar (1280 x 24) matching Figma node 151:678 -->
+    <Border Background="{StaticResource Brush.Surface}"
+            BorderBrush="{StaticResource Brush.Border}"
+            BorderThickness="1">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="80" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock x:Name="TxtStatusMessage"
+                       Grid.Column="0"
+                       Margin="10,0,0,0"
+                       Text=""
+                       Foreground="{StaticResource Brush.TextMuted}"
+                       FontSize="{StaticResource Font.Caption}"
+                       VerticalAlignment="Center" />
+
+            <Button x:Name="BtnUnits"
+                    Grid.Column="1"
+                    Style="{StaticResource StatusBarActionButtonStyle}"
+                    Content="Units"
+                    ToolTip="Click to switch units"
+                    Click="OnUnitsButtonClick" />
+        </Grid>
+    </Border>
+</UserControl>
