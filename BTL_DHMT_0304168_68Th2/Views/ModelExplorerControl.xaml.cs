@@ -42,15 +42,15 @@ namespace BTL_DHMT_0304168_68Th2.Views
             {
                 case ColumnRecord c:
                     Kind = "Column";
-                    SectionText = string.Format(CultureInfo.InvariantCulture, "  {0:0}×{1:0}", c.Width * 1000, c.Depth * 1000);
+                    SectionText = string.Format(CultureInfo.InvariantCulture, "  {0:0}×{1:0}  {2}", c.Width * 1000, c.Depth * 1000, c.ConcreteGrade);
                     break;
                 case BeamRecord b:
                     Kind = "Beam";
-                    SectionText = string.Format(CultureInfo.InvariantCulture, "  {0:0}×{1:0}", b.Width * 1000, b.Height * 1000);
+                    SectionText = string.Format(CultureInfo.InvariantCulture, "  {0:0}×{1:0}  {2}", b.Width * 1000, b.Height * 1000, b.ConcreteGrade);
                     break;
                 case SlabRecord s:
                     Kind = "Slab";
-                    SectionText = string.Format(CultureInfo.InvariantCulture, "  dày {0:0}", s.Thickness * 1000);
+                    SectionText = string.Format(CultureInfo.InvariantCulture, "  dày {0:0}  {1}", s.Thickness * 1000, s.ConcreteGrade);
                     break;
                 default:
                     Kind = "Column";

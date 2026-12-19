@@ -141,28 +141,54 @@
                           Margin="0,0,0,8"
                           SelectionChanged="CmbStory_SelectionChanged" />
 
-                <UniformGrid Columns="2" Margin="0,0,0,8">
-                    <StackPanel Margin="0,0,4,4">
-                        <TextBlock Text="Cột b (m)" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" Margin="0,0,0,2" />
-                        <TextBox x:Name="TxtColWidth" Text="0.40" TextChanged="SectionBox_TextChanged" />
-                    </StackPanel>
+                <TextBlock x:Name="TxtToolHint"
+                           Text="Chọn một cấu kiện trong mô hình để xem và chỉnh thuộc tính (b, h / dày, mác bê tông)."
+                           FontSize="11"
+                           Foreground="{StaticResource Brush.TextMuted}"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,8" />
+
+                <!-- Thuộc tính khi vẽ CỘT: b, h, mác bê tông -->
+                <StackPanel x:Name="PanelColumnProps" Visibility="Collapsed" Margin="0,0,0,8">
+                    <UniformGrid Columns="2">
+                        <StackPanel Margin="0,0,4,4">
+                            <TextBlock Text="Cột b (m)" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" Margin="0,0,0,2" />
+                            <TextBox x:Name="TxtColWidth" Text="0.40" TextChanged="SectionBox_TextChanged" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,0,4">
+                            <TextBlock Text="Cột h (m)" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" Margin="0,0,0,2" />
+                            <TextBox x:Name="TxtColDepth" Text="0.40" TextChanged="SectionBox_TextChanged" />
+                        </StackPanel>
+                    </UniformGrid>
+                    <TextBlock Text="Mác bê tông" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" Margin="0,0,0,2" />
+                    <ComboBox x:Name="CmbColGrade" SelectionChanged="GradeBox_SelectionChanged" />
+                </StackPanel>
+
+                <!-- Thuộc tính khi vẽ DẦM: b, h, mác bê tông -->
+                <StackPanel x:Name="PanelBeamProps" Visibility="Collapsed" Margin="0,0,0,8">
+                    <UniformGrid Columns="2">
+                        <StackPanel Margin="0,0,4,4">
+                            <TextBlock Text="Dầm b (m)" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" Margin="0,0,0,2" />
+                            <TextBox x:Name="TxtBeamWidth" Text="0.22" TextChanged="SectionBox_TextChanged" />
+                        </StackPanel>
+                        <StackPanel Margin="0,0,0,4">
+                            <TextBlock Text="Dầm h (m)" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" Margin="0,0,0,2" />
+                            <TextBox x:Name="TxtBeamHeight" Text="0.40" TextChanged="SectionBox_TextChanged" />
+                        </StackPanel>
+                    </UniformGrid>
+                    <TextBlock Text="Mác bê tông" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" Margin="0,0,0,2" />
+                    <ComboBox x:Name="CmbBeamGrade" SelectionChanged="GradeBox_SelectionChanged" />
+                </StackPanel>
+
+                <!-- Thuộc tính khi vẽ SÀN: độ dày, mác bê tông -->
+                <StackPanel x:Name="PanelSlabProps" Visibility="Collapsed" Margin="0,0,0,8">
                     <StackPanel Margin="0,0,0,4">
-                        <TextBlock Text="Cột h (m)" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" Margin="0,0,0,2" />
-                        <TextBox x:Name="TxtColDepth" Text="0.40" TextChanged="SectionBox_TextChanged" />
-                    </StackPanel>
-                    <StackPanel Margin="0,0,4,4">
-                        <TextBlock Text="Dầm b (m)" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" Margin="0,0,0,2" />
-                        <TextBox x:Name="TxtBeamWidth" Text="0.22" TextChanged="SectionBox_TextChanged" />
-                    </StackPanel>
-                    <StackPanel Margin="0,0,0,4">
-                        <TextBlock Text="Dầm h (m)" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" Margin="0,0,0,2" />
-                        <TextBox x:Name="TxtBeamHeight" Text="0.40" TextChanged="SectionBox_TextChanged" />
-                    </StackPanel>
-                    <StackPanel Margin="0,0,4,0">
                         <TextBlock Text="Dày sàn t (m)" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" Margin="0,0,0,2" />
                         <TextBox x:Name="TxtSlabThickness" Text="0.12" TextChanged="SectionBox_TextChanged" />
                     </StackPanel>
-                </UniformGrid>
+                    <TextBlock Text="Mác bê tông" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" Margin="0,0,0,2" />
+                    <ComboBox x:Name="CmbSlabGrade" SelectionChanged="GradeBox_SelectionChanged" />
+                </StackPanel>
 
                 <UniformGrid Columns="3" Margin="0,0,0,8">
                     <Button Content="Hoàn tác"
@@ -212,6 +238,9 @@
                                 <TextBox x:Name="TxtSelDim2" KeyDown="SelEditor_KeyDown" />
                             </StackPanel>
                         </Grid>
+
+                        <TextBlock Text="Mác bê tông" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" Margin="0,0,0,2" />
+                        <ComboBox x:Name="CmbSelGrade" Margin="0,0,0,6" />
 
                         <UniformGrid Columns="2">
                             <Button Content="Áp dụng"

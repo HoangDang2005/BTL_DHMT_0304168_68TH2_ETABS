@@ -98,7 +98,8 @@ namespace BTL_DHMT_0304168_68Th2
             PropertiesPanel.ToolModeRequested += mode => MainViewport.SetToolMode(mode);
             PropertiesPanel.StorySelectionChanged += idx => MainViewport.SetActiveStory(idx);
             PropertiesPanel.SectionSizesChanged += (cw, cd, bw, bh, st) => MainViewport.SetSectionSizes(cw, cd, bw, bh, st);
-            PropertiesPanel.EditSelectedRequested += (name, d1, d2) => MainViewport.ApplyEditToSelected(name, d1, d2);
+            PropertiesPanel.ConcreteGradesChanged += (cg, bg, sg) => MainViewport.SetConcreteGrades(cg, bg, sg);
+            PropertiesPanel.EditSelectedRequested += (name, d1, d2, grade) => MainViewport.ApplyEditToSelected(name, d1, d2, grade);
             PropertiesPanel.DeleteSelectedRequested += () => MainViewport.DeleteSelected();
             PropertiesPanel.UndoRequested += () => MainViewport.Undo();
             PropertiesPanel.RedoRequested += () => MainViewport.Redo();

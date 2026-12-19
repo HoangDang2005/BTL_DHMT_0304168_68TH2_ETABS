@@ -34,6 +34,9 @@ namespace BTL_DHMT_0304168_68Th2.Views
         private double _beamWidth = DefaultBeamWidth;
         private double _beamHeight = DefaultBeamHeight;
         private double _slabThickness = DefaultSlabThickness;
+        private string _columnGrade = ConcreteGrades.Default;
+        private string _beamGrade = ConcreteGrades.Default;
+        private string _slabGrade = ConcreteGrades.Default;
 
         private double[]? _lastXs;
         private double[]? _lastYs;
@@ -191,6 +194,13 @@ namespace BTL_DHMT_0304168_68Th2.Views
             if (slabThickness >= 0.05) _slabThickness = slabThickness;
         }
 
+        public void SetConcreteGrades(string columnGrade, string beamGrade, string slabGrade)
+        {
+            if (!string.IsNullOrWhiteSpace(columnGrade)) _columnGrade = columnGrade;
+            if (!string.IsNullOrWhiteSpace(beamGrade)) _beamGrade = beamGrade;
+            if (!string.IsNullOrWhiteSpace(slabGrade)) _slabGrade = slabGrade;
+        }
+
         public bool Undo()
         {
             CancelTransientInteraction();
@@ -247,7 +257,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
             return true;
         }
 
-        public void ApplyEditToSelected(string? newName, double? dim1, double? dim2)
+        public void ApplyEditToSelected(string? newName, double? dim1, double? dim2, string? newGrade = null)
         {
             if (_selected.Count == 0) return;
 
@@ -308,6 +318,22 @@ namespace BTL_DHMT_0304168_68Th2.Views
                                     undo: () => sl.Thickness = oldT));
                             }
                             break;
+                    }
+                }
+            }
+
+            // Đổi mác bê tông (áp dụng cho tất cả cấu kiện đang chọn)
+            if (!string.IsNullOrWhiteSpace(newGrade))
+            {
+                foreach (IStructuralElement el in _selected)
+                {
+                    string oldGrade = el.ConcreteGrade;
+                    string grade = newGrade;
+                    if (oldGrade != grade)
+                    {
+                        cmds.Add(new DelegateCommand(
+                            execute: () => el.ConcreteGrade = grade,
+                            undo: () => el.ConcreteGrade = oldGrade));
                     }
                 }
             }
@@ -1063,7 +1089,10 @@ namespace BTL_DHMT_0304168_68Th2.Views
 
                 GridCanvas.Children.Add(new Line
                 {
-                    X1 = p1.X, Y1 = p1.Y, X2 = p2.X, Y2 = p2.Y,
+                    X1 = p1.X,
+                    Y1 = p1.Y,
+                    X2 = p2.X,
+                    Y2 = p2.Y,
                     Stroke = isSel ? selBrush : beamStroke,
                     StrokeThickness = widthPx + (isSel ? 4 : 1.5),
                     StrokeStartLineCap = PenLineCap.Flat,
@@ -1072,7 +1101,10 @@ namespace BTL_DHMT_0304168_68Th2.Views
 
                 GridCanvas.Children.Add(new Line
                 {
-                    X1 = p1.X, Y1 = p1.Y, X2 = p2.X, Y2 = p2.Y,
+                    X1 = p1.X,
+                    Y1 = p1.Y,
+                    X2 = p2.X,
+                    Y2 = p2.Y,
                     Stroke = beamBrush,
                     StrokeThickness = widthPx,
                     StrokeStartLineCap = PenLineCap.Flat,
@@ -1438,7 +1470,10 @@ namespace BTL_DHMT_0304168_68Th2.Views
                     Point p2 = ToScreen(b.X, b.Y);
                     OverlayCanvas.Children.Add(new Line
                     {
-                        X1 = p1.X, Y1 = p1.Y, X2 = p2.X, Y2 = p2.Y,
+                        X1 = p1.X,
+                        Y1 = p1.Y,
+                        X2 = p2.X,
+                        Y2 = p2.Y,
                         Stroke = new SolidColorBrush(blocked ? Color.FromArgb(210, 239, 68, 68) : Color.FromArgb(200, 56, 189, 248)),
                         StrokeThickness = Math.Max(4, _beamWidth * _scale),
                         StrokeDashArray = new DoubleCollection { 4, 2 }
@@ -1513,7 +1548,10 @@ namespace BTL_DHMT_0304168_68Th2.Views
                 Point p2 = ToScreen(previewPts[1].X, previewPts[1].Y);
                 OverlayCanvas.Children.Add(new Line
                 {
-                    X1 = p1.X, Y1 = p1.Y, X2 = p2.X, Y2 = p2.Y,
+                    X1 = p1.X,
+                    Y1 = p1.Y,
+                    X2 = p2.X,
+                    Y2 = p2.Y,
                     Stroke = new SolidColorBrush(Color.FromRgb(56, 189, 248)),
                     StrokeThickness = 2,
                     StrokeDashArray = new DoubleCollection { 4, 2 }
@@ -1614,7 +1652,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
             {
                 foreach (var (z0, z1) in ranges)
                 {
-                    ColumnRecord? col = _frame.CreateColumnRecord(pt.X, pt.Y, z0, z1, _columnWidth, _columnDepth);
+                    ColumnRecord? col = _frame.CreateColumnRecord(pt.X, pt.Y, z0, z1, _columnWidth, _columnDepth, _columnGrade);
                     if (col != null) added.Add(col);
                     else skipped++;
                 }
@@ -1638,7 +1676,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
             NotifySummary();
 
             string skipNote = skipped > 0 ? $" (bỏ qua {skipped} vị trí đã trùng)" : "";
-            StatusMessageChanged?.Invoke($"Đã vẽ {added.Count} cột ({added[0].Width * 1000:0}x{added[0].Depth * 1000:0} mm) [{GetActiveStoryLabel()}]{skipNote}.");
+            StatusMessageChanged?.Invoke($"Đã vẽ {added.Count} cột ({added[0].Width * 1000:0}x{added[0].Depth * 1000:0} mm, {added[0].ConcreteGrade}) [{GetActiveStoryLabel()}]{skipNote}.");
         }
 
         private void CommitBeam(P2 a, P2 b)
@@ -1654,7 +1692,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
             int skipped = 0;
             foreach (double z in elevations)
             {
-                BeamRecord? beam = _frame.CreateBeamRecord(a.X, a.Y, z, b.X, b.Y, z, _beamWidth, _beamHeight);
+                BeamRecord? beam = _frame.CreateBeamRecord(a.X, a.Y, z, b.X, b.Y, z, _beamWidth, _beamHeight, _beamGrade);
                 if (beam != null) added.Add(beam);
                 else skipped++;
             }
@@ -1675,7 +1713,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
 
             string skipNote = skipped > 0 ? $" (bỏ qua {skipped} tầng bị trùng)" : "";
             StatusMessageChanged?.Invoke(
-                $"Đã vẽ {added.Count} dầm ({added[0].Width * 1000:0}x{added[0].Height * 1000:0} mm) [{GetActiveStoryLabel()}]{skipNote}.");
+                $"Đã vẽ {added.Count} dầm ({added[0].Width * 1000:0}x{added[0].Height * 1000:0} mm, {added[0].ConcreteGrade}) [{GetActiveStoryLabel()}]{skipNote}.");
         }
 
         private void CommitSlab()
@@ -1712,7 +1750,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
             int skipped = 0;
             foreach (double z in elevations)
             {
-                SlabRecord? slab = _frame.CreateSlabRecord(_slabPoints, z, _slabThickness);
+                SlabRecord? slab = _frame.CreateSlabRecord(_slabPoints, z, _slabThickness, _slabGrade);
                 if (slab != null) added.Add(slab);
                 else skipped++;
             }
@@ -1736,7 +1774,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
 
             string skipNote = skipped > 0 ? $" (bỏ qua {skipped} tầng bị trùng)" : "";
             StatusMessageChanged?.Invoke(
-                $"Đã vẽ {added.Count} sàn (dày {added[0].Thickness * 1000:0} mm) [{GetActiveStoryLabel()}]{skipNote}.");
+                $"Đã vẽ {added.Count} sàn (dày {added[0].Thickness * 1000:0} mm, {added[0].ConcreteGrade}) [{GetActiveStoryLabel()}]{skipNote}.");
         }
 
         // =====================================================================

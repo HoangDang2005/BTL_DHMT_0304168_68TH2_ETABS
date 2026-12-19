@@ -24,11 +24,23 @@ namespace BTL_DHMT_0304168_68Th2.Models
         public double Length => Math.Sqrt(X * X + Y * Y);
     }
 
+    /// <summary>Danh sách mác (cấp độ bền) bê tông dùng cho cột, dầm, sàn.</summary>
+    public static class ConcreteGrades
+    {
+        public const string Default = "B25";
+
+        public static readonly IReadOnlyList<string> All = new[]
+        {
+            "B15", "B20", "B22.5", "B25", "B30", "B35", "B40", "B45", "B50"
+        };
+    }
+
     public interface IStructuralElement
     {
         Guid Id { get; }
         string Name { get; set; }
         string TypeName { get; }
+        string ConcreteGrade { get; set; }
     }
 
     public sealed class ColumnRecord : IStructuralElement
@@ -42,9 +54,11 @@ namespace BTL_DHMT_0304168_68Th2.Models
         public double ZTop { get; }
         public double Width { get; set; }
         public double Depth { get; set; }
+        public string ConcreteGrade { get; set; }
 
-        public ColumnRecord(string name, double x, double y, double zBottom, double zTop, double width, double depth)
+        public ColumnRecord(string name, double x, double y, double zBottom, double zTop, double width, double depth, string concreteGrade = ConcreteGrades.Default)
         {
+            ConcreteGrade = concreteGrade;
             Name = name;
             X = x;
             Y = y;
@@ -68,9 +82,11 @@ namespace BTL_DHMT_0304168_68Th2.Models
         public double Z2 { get; }
         public double Width { get; set; }
         public double Height { get; set; }
+        public string ConcreteGrade { get; set; }
 
-        public BeamRecord(string name, double x1, double y1, double z1, double x2, double y2, double z2, double width, double height)
+        public BeamRecord(string name, double x1, double y1, double z1, double x2, double y2, double z2, double width, double height, string concreteGrade = ConcreteGrades.Default)
         {
+            ConcreteGrade = concreteGrade;
             Name = name;
             X1 = x1;
             Y1 = y1;
@@ -91,11 +107,13 @@ namespace BTL_DHMT_0304168_68Th2.Models
         public List<P2> Boundary { get; }
         public double Elevation { get; }
         public double Thickness { get; set; }
+        public string ConcreteGrade { get; set; }
 
         public double Area => Math.Abs(Geometry2D.SignedArea(Boundary));
 
-        public SlabRecord(string name, IEnumerable<P2> boundary, double elevation, double thickness)
+        public SlabRecord(string name, IEnumerable<P2> boundary, double elevation, double thickness, string concreteGrade = ConcreteGrades.Default)
         {
+            ConcreteGrade = concreteGrade;
             Name = name;
             Boundary = boundary.ToList();
             Elevation = elevation;
@@ -747,11 +765,11 @@ namespace BTL_DHMT_0304168_68Th2.Models
                 Math.Abs(c.Y - y) < Eps &&
                 Math.Max(zBottom, c.ZBottom) < Math.Min(zTop, c.ZTop) - Eps);
 
-        public ColumnRecord? CreateColumnRecord(double x, double y, double zBottom, double zTop, double width, double depth)
+        public ColumnRecord? CreateColumnRecord(double x, double y, double zBottom, double zTop, double width, double depth, string concreteGrade = ConcreteGrades.Default)
         {
             if (zTop <= zBottom + Eps || HasOverlappingColumn(x, y, zBottom, zTop))
                 return null;
-            return new ColumnRecord($"C{_nextColId++}", x, y, zBottom, zTop, width, depth);
+            return new ColumnRecord($"C{_nextColId++}", x, y, zBottom, zTop, width, depth, concreteGrade);
         }
 
         /// <summary>Kiểm tra trùng hoặc chồng lấn cùng phương của dầm ở cùng cao độ Z.</summary>
@@ -768,14 +786,14 @@ namespace BTL_DHMT_0304168_68Th2.Models
         public BeamRecord? CreateBeamRecord(
             double x1, double y1, double z1,
             double x2, double y2, double z2,
-            double width, double height)
+            double width, double height, string concreteGrade = ConcreteGrades.Default)
         {
             if (Math.Abs(x1 - x2) < Eps && Math.Abs(y1 - y2) < Eps && Math.Abs(z1 - z2) < Eps)
                 return null;
             if (HasOverlappingBeam(x1, y1, z1, x2, y2, z2))
                 return null;
 
-            return new BeamRecord($"D{_nextBeamId++}", x1, y1, z1, x2, y2, z2, width, height);
+            return new BeamRecord($"D{_nextBeamId++}", x1, y1, z1, x2, y2, z2, width, height, concreteGrade);
         }
 
         /// <summary>Kiểm tra sàn trùng hoặc chồng lấn diện tích trên cùng cao độ.</summary>
@@ -784,7 +802,7 @@ namespace BTL_DHMT_0304168_68Th2.Models
                 Math.Abs(s.Elevation - elevation) < Eps &&
                 Geometry2D.PolygonsOverlap2D(boundary, s.Boundary, Eps));
 
-        public SlabRecord? CreateSlabRecord(IReadOnlyList<P2> boundary, double elevation, double thickness)
+        public SlabRecord? CreateSlabRecord(IReadOnlyList<P2> boundary, double elevation, double thickness, string concreteGrade = ConcreteGrades.Default)
         {
             if (boundary.Count < 3 || thickness < 0.01)
                 return null;
@@ -802,7 +820,7 @@ namespace BTL_DHMT_0304168_68Th2.Models
             if (HasOverlappingSlab(boundary, elevation))
                 return null;
 
-            return new SlabRecord($"S{_nextSlabId++}", boundary, elevation, thickness);
+            return new SlabRecord($"S{_nextSlabId++}", boundary, elevation, thickness, concreteGrade);
         }
 
         public (double MinX, double MaxX, double MinY, double MaxY, double MinZ, double MaxZ) Bounds()
