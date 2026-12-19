@@ -81,6 +81,37 @@ namespace BTL_DHMT_0304168_68Th2.Views
         private bool _is3DMode;
         private bool _isElevationView;
 
+        // Mặt đứng 2D: mặt phẳng cắt hiện tại (trục A,B,C... hoặc 1,2,3...)
+        private ElevationPlane? _elvPlane;
+        private bool _syncingElvUi;
+
+        /// <summary>Mặt phẳng cắt của mặt đứng: x = Coord (IsXPlane) hoặc y = Coord.</summary>
+        private sealed record ElevationPlane(bool IsXPlane, double Coord, string Label)
+        {
+            /// <summary>Độ sâu của mặt phẳng theo hướng nhìn (càng lớn càng xa mắt).</summary>
+            public double Depth => IsXPlane ? -Coord : Coord;
+            public override string ToString() => Label;
+        }
+
+        private enum ElvKind { Slab = 0, Beam = 1, Column = 2 }
+
+        /// <summary>Một hình chiếu của cấu kiện lên mặt đứng; Poly nằm trong toạ độ (h, z) của thế giới.</summary>
+        private sealed class ElvItem
+        {
+            public IStructuralElement Element { get; }
+            public ElvKind Kind { get; }
+            public bool InPlane { get; }
+            public Point[] Poly { get; }
+
+            public ElvItem(IStructuralElement element, ElvKind kind, bool inPlane, Point[] poly)
+            {
+                Element = element;
+                Kind = kind;
+                InPlane = inPlane;
+                Poly = poly;
+            }
+        }
+
         private ViewportToolMode _toolMode = ViewportToolMode.Select;
         private int _activeStoryIndex = -1;
         private bool _syncingToolUi;
@@ -98,6 +129,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
         public event Action<IReadOnlyList<StoryOption>, IReadOnlyList<IStructuralElement>>? ModelChanged;
 
         public ViewportToolMode CurrentToolMode => _toolMode;
+        public int ActiveStoryIndex => _activeStoryIndex;
         public int ColumnCount => _frame.Columns.Count;
         public int BeamCount => _frame.Beams.Count;
         public int SlabCount => _frame.Slabs.Count;
@@ -139,6 +171,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
             _isElevationView = false;
             GridCanvas.Visibility = is3D ? Visibility.Collapsed : Visibility.Visible;
             Viewport3D.Visibility = is3D ? Visibility.Visible : Visibility.Collapsed;
+            if (ElevationPanel != null) ElevationPanel.Visibility = Visibility.Collapsed;
 
             CancelTransientInteraction();
 
@@ -150,29 +183,78 @@ namespace BTL_DHMT_0304168_68Th2.Views
             UpdateHintText();
         }
 
-        /// <summary>Xem mặt đứng: camera nhìn thẳng theo trục Y, trục X nằm ngang, Z hướng lên.</summary>
-        public void SetElevationView()
+        /// <summary>
+        /// Xem mặt đứng 2D (ETABS "Set Elevation View"): chiếu thẳng lên mặt phẳng đứng đi qua một trục
+        /// lưới. Trục ngang là X (mặt phẳng y = const) hoặc Y (mặt phẳng x = const), trục đứng là Z.
+        /// Trả về false nếu chưa có mô hình nhiều tầng.
+        /// </summary>
+        public bool SetElevationView()
         {
-            SetViewMode(true);
+            if (_lastXs == null || _lastYs == null || _frame.StoriesZ.Count < 2)
+            {
+                StatusMessageChanged?.Invoke("Chưa có mô hình: hãy New Model → nhập lưới trục và chiều cao tầng trước khi xem mặt đứng.");
+                return false;
+            }
+
+            // Mặt đứng chỉ để xem/chọn; công cụ vẽ cần mặt bằng nên quay về Select
+            if (_toolMode != ViewportToolMode.Select)
+                SetToolMode(ViewportToolMode.Select);
+            CancelTransientInteraction();
+
+            List<ElevationPlane> planes = BuildElevationPlanes();
+            ElevationPlane chosen =
+                (_elvPlane != null
+                    ? planes.FirstOrDefault(p => p.IsXPlane == _elvPlane.IsXPlane && Math.Abs(p.Coord - _elvPlane.Coord) < 1e-6)
+                    : null) ?? planes[0];
+
+            _syncingElvUi = true;
+            CmbElevationPlane.ItemsSource = planes;
+            CmbElevationPlane.SelectedItem = chosen;
+            _syncingElvUi = false;
+            _elvPlane = chosen;
+
+            _is3DMode = false;
             _isElevationView = true;
-            FitElevationCamera();
+            GridCanvas.Visibility = Visibility.Visible;
+            Viewport3D.Visibility = Visibility.Collapsed;
+            ElevationPanel.Visibility = Visibility.Visible;
+
+            Redraw();
+            UpdateHintText();
+            return true;
         }
 
-        private void FitElevationCamera()
+        private List<ElevationPlane> BuildElevationPlanes()
         {
-            FitCamera3D();
-            if (_camera == null) return;
-
-            var (minX, maxX, _, _, minZ, maxZ) = _frame.Bounds();
-            const double fovDeg = 12; // FOV hẹp → gần với phép chiếu song song của mặt đứng
-            _camera.FieldOfView = fovDeg;
-            _yawDeg = -90;   // mắt đặt ở phía -Y, nhìn về +Y
-            _pitchDeg = 0;   // nhìn ngang, không chúi
-            double half = Math.Max(1.0, Math.Max(maxX - minX, maxZ - minZ) / 2.0);
-            _distance = half / Math.Tan(fovDeg / 2.0 * Math.PI / 180.0) * 1.25;
-            _camera.FarPlaneDistance = Math.Max(1000, _distance * 20);
-            UpdateCamera();
+            var list = new List<ElevationPlane>();
+            if (_lastYs != null)
+            {
+                for (int j = 0; j < _lastYs.Length; j++)
+                    list.Add(new ElevationPlane(false, _lastYs[j],
+                        $"Trục {(char)('A' + j)}  (Y = {_lastYs[j]:0.###} m)"));
+            }
+            if (_lastXs != null)
+            {
+                for (int i = 0; i < _lastXs.Length; i++)
+                    list.Add(new ElevationPlane(true, _lastXs[i],
+                        $"Trục {i + 1}  (X = {_lastXs[i]:0.###} m)"));
+            }
+            return list;
         }
+
+        private void CmbElevationPlane_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_syncingElvUi || CmbElevationPlane.SelectedItem is not ElevationPlane plane) return;
+
+            _elvPlane = plane;
+            CancelTransientInteraction();
+            Redraw();
+            UpdateHintText();
+            StatusMessageChanged?.Invoke($"Mặt đứng: {plane.Label}");
+        }
+
+        private void ElevationPanel_SwallowMouse(object sender, RoutedEventArgs e)
+            => e.Handled = true; // không cho sự kiện chuột lọt xuống viewport (quét chọn / zoom)
 
         public void SetPanMode(bool isPan)
         {
@@ -184,6 +266,10 @@ namespace BTL_DHMT_0304168_68Th2.Views
 
         public void SetToolMode(ViewportToolMode mode)
         {
+            // Công cụ vẽ cột / dầm / sàn làm việc trên mặt bằng → thoát mặt đứng về Plan
+            if (_isElevationView && mode != ViewportToolMode.Select)
+                SetViewMode(false);
+
             _toolMode = mode;
             CancelTransientInteraction();
 
@@ -209,6 +295,42 @@ namespace BTL_DHMT_0304168_68Th2.Views
             CancelTransientInteraction();
             RefreshScene();
             UpdateHintText();
+        }
+
+        /// <summary>
+        /// Nút "Move Up/Down One Story": đưa mặt bằng (Plan) lên hoặc xuống đúng 1 tầng.
+        /// Đang ở chế độ "Tất cả tầng": Up → tầng 1, Down → tầng trên cùng.
+        /// Trả về chỉ số tầng đang làm việc sau khi bước (-1 nếu chưa có tầng).
+        /// </summary>
+        public int StepStory(int delta)
+        {
+            int storyCount = _frame.StoriesZ.Count - 1;
+            if (storyCount < 1)
+            {
+                StatusMessageChanged?.Invoke("Chưa có tầng nào: hãy New Model → nhập lưới trục và chiều cao tầng.");
+                return -1;
+            }
+
+            // Nút này điều khiển mặt bằng → từ 3D / mặt đứng quay về Plan để thấy ngay kết quả
+            if (_is3DMode || _isElevationView)
+                SetViewMode(false);
+
+            int cur = _activeStoryIndex;
+            int next = (cur < 0 || cur >= storyCount)
+                ? (delta > 0 ? 0 : storyCount - 1)
+                : Math.Clamp(cur + Math.Sign(delta), 0, storyCount - 1);
+
+            if (next == cur)
+            {
+                StatusMessageChanged?.Invoke(delta > 0
+                    ? $"Đã ở tầng trên cùng ({GetActiveStoryLabel()})."
+                    : $"Đã ở tầng dưới cùng ({GetActiveStoryLabel()}).");
+                return cur;
+            }
+
+            SetActiveStory(next);
+            StatusMessageChanged?.Invoke($"Mặt bằng {GetActiveStoryLabel()}");
+            return next;
         }
 
         public void SetSectionSizes(double colWidth, double colDepth, double beamWidth, double beamHeight, double slabThickness)
@@ -480,6 +602,8 @@ namespace BTL_DHMT_0304168_68Th2.Views
                     $"Vẽ sàn [{storyTag}]: click các đỉnh giao điểm tạo đa giác sàn",
                 ViewportToolMode.DrawSlab =>
                     $"Vẽ sàn [{storyTag}]: đã chọn {_slabPoints.Count} đỉnh — Enter / double-click / click lại đỉnh đầu để khép",
+                _ when _isElevationView =>
+                    "Mặt đứng: click / Ctrl+click / kéo khung để chọn | Chuột phải hoặc giữa: dời | Lăn chuột: zoom | PageUp/PageDown: đổi trục",
                 _ =>
                     _is3DMode
                         ? "Chọn: click / Ctrl+click / kéo khung | Chuột phải hoặc giữa: xoay 3D | Del: xóa"
@@ -530,7 +654,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
 
             if (_lastXs == null || _lastYs == null) return;
             double factor = zoomIn ? 1.15 : 0.85;
-            _scale = Math.Clamp(_scale * factor, 8, 200);
+            _scale = Math.Clamp(_scale * factor, 2, 200);
             Redraw2DOnly();
         }
 
@@ -542,9 +666,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
 
         public void ResetView()
         {
-            if (_is3DMode && _isElevationView)
-                FitElevationCamera();
-            else if (_is3DMode)
+            if (_is3DMode)
                 FitCamera3D();
             else if (_lastXs != null && _lastYs != null)
                 Redraw();
@@ -754,6 +876,9 @@ namespace BTL_DHMT_0304168_68Th2.Views
 
         private IStructuralElement? PickElementAt(Point mousePx)
         {
+            if (_isElevationView)
+                return PickElevationAt(mousePx);
+
             if (_is3DMode)
             {
                 if (_camera == null) return null;
@@ -816,6 +941,9 @@ namespace BTL_DHMT_0304168_68Th2.Views
             double r = Math.Max(p0.X, p1.X);
             double t = Math.Min(p0.Y, p1.Y);
             double b = Math.Max(p0.Y, p1.Y);
+
+            if (_isElevationView)
+                return SelectElevationInBox(p0, p1, crossing);
 
             if (_is3DMode)
             {
@@ -987,6 +1115,148 @@ namespace BTL_DHMT_0304168_68Th2.Views
             return true;
         }
 
+        /// <summary>
+        /// Nút "Update": áp nhịp X/Y và chiều cao tầng mới nhưng GIỮ cột, dầm, sàn đã vẽ.
+        /// Mỗi cấu kiện bám theo chỉ số trục: trục thứ i của lưới cũ → trục thứ i của lưới mới
+        /// (thêm nhịp / thêm tầng ở cuối: cấu kiện cũ đứng yên; sửa độ dài nhịp / chiều cao tầng:
+        /// các cấu kiện phía sau dời theo). Cấu kiện nằm trên trục / tầng bị bớt đi sẽ bị xóa.
+        /// </summary>
+        public bool TryUpdateGrid(string spanXText, string spanYText, string storyHeightsText, out string statusMessage)
+        {
+            if (_lastXs == null || _lastYs == null || _frame.StoriesZ.Count < 2)
+            {
+                statusMessage = "Chưa có mô hình để cập nhật - hãy bấm \"Vẽ lưới trục\" trước.";
+                return false;
+            }
+
+            if (!TryParseSpans(spanXText, out double[] spanX) ||
+                !TryParseSpans(spanYText, out double[] spanY) ||
+                !TryParseSpans(storyHeightsText, out double[] storyHeights))
+            {
+                statusMessage = "Dữ liệu nhịp hoặc chiều cao tầng không hợp lệ. Ví dụ: 6 6 7.2";
+                return false;
+            }
+
+            double[] oldX = _lastXs.ToArray();
+            double[] oldY = _lastYs.ToArray();
+            double[] oldZ = _frame.StoriesZ.ToArray();
+            double[] newX = Accumulate(spanX);
+            double[] newY = Accumulate(spanY);
+            double[] newZ = Accumulate(storyHeights);
+
+            // Ánh xạ một toạ độ cũ sang toạ độ mới theo chỉ số trục; false = trục đó không còn
+            static bool Map(double[] oldGrid, double[] newGrid, double v, out double result)
+            {
+                for (int i = 0; i < oldGrid.Length; i++)
+                {
+                    if (Math.Abs(oldGrid[i] - v) < 1e-3)
+                    {
+                        result = i < newGrid.Length ? newGrid[i] : 0;
+                        return i < newGrid.Length;
+                    }
+                }
+                result = v; // không nằm trên lưới cũ: giữ nguyên
+                return true;
+            }
+
+            // Bước 1: tính toạ độ mới cho mọi cấu kiện, chưa thay đổi gì
+            var colMoves = new List<(ColumnRecord El, double X, double Y, double Zb, double Zt)>();
+            var beamMoves = new List<(BeamRecord El, double X1, double Y1, double Z1, double X2, double Y2, double Z2)>();
+            var slabMoves = new List<(SlabRecord El, double Z, List<P2> Pts)>();
+            var removed = new List<IStructuralElement>();
+
+            foreach (ColumnRecord c in _frame.Columns)
+            {
+                if (Map(oldX, newX, c.X, out double x) && Map(oldY, newY, c.Y, out double y) &&
+                    Map(oldZ, newZ, c.ZBottom, out double zb) && Map(oldZ, newZ, c.ZTop, out double zt))
+                    colMoves.Add((c, x, y, zb, zt));
+                else
+                    removed.Add(c);
+            }
+
+            foreach (BeamRecord b in _frame.Beams)
+            {
+                if (Map(oldX, newX, b.X1, out double x1) && Map(oldY, newY, b.Y1, out double y1) && Map(oldZ, newZ, b.Z1, out double z1) &&
+                    Map(oldX, newX, b.X2, out double x2) && Map(oldY, newY, b.Y2, out double y2) && Map(oldZ, newZ, b.Z2, out double z2))
+                    beamMoves.Add((b, x1, y1, z1, x2, y2, z2));
+                else
+                    removed.Add(b);
+            }
+
+            foreach (SlabRecord sl in _frame.Slabs)
+            {
+                bool ok = Map(oldZ, newZ, sl.Elevation, out double ze);
+                var pts = new List<P2>();
+                foreach (P2 q in sl.Boundary)
+                {
+                    if (ok && Map(oldX, newX, q.X, out double qx) && Map(oldY, newY, q.Y, out double qy))
+                        pts.Add(new P2(qx, qy));
+                    else
+                        ok = false;
+                }
+
+                if (ok) slabMoves.Add((sl, ze, pts));
+                else removed.Add(sl);
+            }
+
+            // Bước 2: áp dụng
+            foreach (IStructuralElement el in removed)
+                _frame.RemoveElement(el);
+
+            foreach (var m in colMoves)
+            {
+                m.El.X = m.X; m.El.Y = m.Y; m.El.ZBottom = m.Zb; m.El.ZTop = m.Zt;
+            }
+            foreach (var m in beamMoves)
+            {
+                m.El.X1 = m.X1; m.El.Y1 = m.Y1; m.El.Z1 = m.Z1;
+                m.El.X2 = m.X2; m.El.Y2 = m.Y2; m.El.Z2 = m.Z2;
+            }
+            foreach (var m in slabMoves)
+            {
+                m.El.Elevation = m.Z;
+                for (int i = 0; i < m.Pts.Count; i++) m.El.Boundary[i] = m.Pts[i];
+            }
+
+            _lastXs = newX;
+            _lastYs = newY;
+            _lastZs = newZ;
+            _frame.GridX.Clear(); _frame.GridX.AddRange(newX);
+            _frame.GridY.Clear(); _frame.GridY.AddRange(newY);
+            _frame.StoriesZ.Clear(); _frame.StoriesZ.AddRange(newZ);
+
+            // Lịch sử Undo/Redo tham chiếu toạ độ cũ nên không còn hợp lệ
+            _undo.Clear();
+            PruneSelection();
+            CancelTransientInteraction();
+            if (_activeStoryIndex >= newZ.Length - 1) _activeStoryIndex = -1;
+
+            EnsureScene3D();
+            if (_isElevationView)
+            {
+                SetElevationView();          // dựng lại danh sách trục + vẽ lại
+            }
+            else if (_is3DMode)
+            {
+                RebuildAll3D();              // giữ nguyên góc nhìn hiện tại
+            }
+            else
+            {
+                Redraw();
+                RebuildAll3D();
+            }
+
+            StoryOptionsChanged?.Invoke(_frame.GetStoryOptions());
+            NotifySummary();
+            NotifySelection();
+            UpdateHintText();
+
+            int kept = colMoves.Count + beamMoves.Count + slabMoves.Count;
+            statusMessage = $"Update: {newX.Length} trục X, {newY.Length} trục Y, {newZ.Length - 1} tầng | giữ {kept} cấu kiện"
+                            + (removed.Count > 0 ? $", xóa {removed.Count} cấu kiện nằm trên trục/tầng đã bỏ" : string.Empty);
+            return true;
+        }
+
         private void GridCanvas_SizeChanged(object sender, SizeChangedEventArgs e)
         {
             if (!_is3DMode && _lastXs != null && _lastYs != null)
@@ -1006,13 +1276,22 @@ namespace BTL_DHMT_0304168_68Th2.Views
             if (GridCanvas.ActualWidth < 2 * PaddingPx + 50 || GridCanvas.ActualHeight < 2 * PaddingPx + 50)
                 return;
 
-            FitToCanvas(_lastXs[^1], _lastYs[^1]);
+            if (_isElevationView)
+                FitElevationToCanvas();
+            else
+                FitToCanvas(_lastXs[^1], _lastYs[^1]);
             Redraw2DOnly();
         }
 
         private void Redraw2DOnly()
         {
             if (_lastXs == null || _lastYs == null) return;
+
+            if (_isElevationView)
+            {
+                DrawElevation();
+                return;
+            }
 
             GridCanvas.Children.Clear();
             DrawAxes(_lastXs, _lastYs);
@@ -1233,6 +1512,338 @@ namespace BTL_DHMT_0304168_68Th2.Views
             Canvas.SetLeft(tb, p.X - s.Width / 2);
             Canvas.SetTop(tb, p.Y - s.Height / 2);
             GridCanvas.Children.Add(tb);
+        }
+
+        // =====================================================================
+        // MẶT ĐỨNG 2D (ELEVATION) — CHIẾU LÊN MẶT PHẲNG ĐỨNG QUA MỘT TRỤC LƯỚI
+        //   Mặt phẳng y = const : nhìn từ -Y về +Y, trục ngang = X (phải = +X)
+        //   Mặt phẳng x = const : nhìn từ +X về -X, trục ngang = Y (phải = +Y)
+        //   Cấu kiện nằm trên / cắt qua mặt phẳng: vẽ đậm và chọn được.
+        //   Cấu kiện phía sau mặt phẳng: vẽ mờ (chỉ để tham chiếu, không chọn).
+        //   Cấu kiện phía trước mặt phẳng: ẩn (như một mặt cắt đứng).
+        // =====================================================================
+
+        private const double ElvEps = 1e-3;
+
+        private double ElvH(double x, double y) => _elvPlane!.IsXPlane ? y : x;
+
+        private double ElvS(double x, double y) => _elvPlane!.IsXPlane ? -x : y;
+
+        private double[] ElvGridH() => _elvPlane!.IsXPlane ? _lastYs! : _lastXs!;
+
+        private static Point[] ElvRect(double h0, double h1, double z0, double z1)
+            => new[] { new Point(h0, z0), new Point(h1, z0), new Point(h1, z1), new Point(h0, z1) };
+
+        private void FitElevationToCanvas()
+        {
+            if (_elvPlane == null || _lastXs == null || _lastYs == null || _frame.StoriesZ.Count < 2) return;
+
+            double[] gridH = ElvGridH();
+            double w = GridCanvas.ActualWidth;
+            double h = GridCanvas.ActualHeight;
+
+            double hSpan = gridH[^1] - gridH[0];
+            double zBot = _frame.StoriesZ[0];
+            double zTop = _frame.StoriesZ[^1];
+            double zSpan = zTop - zBot;
+
+            double worldW = hSpan + 2 * AxisExtension;
+            double worldH = zSpan + 2 * AxisExtension;
+
+            // Chừa thêm bên trái cho nhãn cao độ tầng
+            _scale = Math.Min((w - 2 * PaddingPx - 40) / worldW, (h - 2 * PaddingPx) / worldH);
+            _originX = w / 2 - (gridH[0] + hSpan / 2) * _scale;
+            _originY = h / 2 + (zBot + zSpan / 2) * _scale;
+        }
+
+        /// <summary>Các đoạn (h0, h1) mà mặt phẳng cắt đi qua bên trong sàn.</summary>
+        private List<(double H0, double H1)> SlabCutIntervals(SlabRecord sl, double s0)
+        {
+            var pts = sl.Boundary.Select(q => (H: ElvH(q.X, q.Y), S: ElvS(q.X, q.Y))).ToList();
+            var crossings = new List<double>();
+            int n = pts.Count;
+            for (int i = 0; i < n; i++)
+            {
+                var a = pts[i];
+                var b = pts[(i + 1) % n];
+                if ((a.S > s0 + 1e-6) != (b.S > s0 + 1e-6))
+                {
+                    double t = (s0 - a.S) / (b.S - a.S);
+                    crossings.Add(a.H + t * (b.H - a.H));
+                }
+            }
+
+            var result = new List<(double, double)>();
+            crossings.Sort();
+            for (int i = 0; i + 1 < crossings.Count; i += 2)
+                if (crossings[i + 1] - crossings[i] > ElvEps)
+                    result.Add((crossings[i], crossings[i + 1]));
+
+            // Mặt phẳng trùng cạnh biên của sàn: lấy phần cạnh nằm trên mặt phẳng
+            if (result.Count == 0)
+            {
+                var onPlane = pts.Where(p => Math.Abs(p.S - s0) <= ElvEps).Select(p => p.H).ToList();
+                if (onPlane.Count >= 2)
+                    result.Add((onPlane.Min(), onPlane.Max()));
+            }
+            return result;
+        }
+
+        /// <summary>Dựng danh sách hình chiếu theo thứ tự vẽ: phần phía sau (mờ) trước, phần trên mặt phẳng sau.</summary>
+        private List<ElvItem> BuildElevationItems()
+        {
+            var all = new List<ElvItem>();
+            if (_elvPlane == null) return all;
+
+            double s0 = _elvPlane.Depth;
+            bool xPlane = _elvPlane.IsXPlane;
+
+            foreach (SlabRecord sl in _frame.Slabs)
+            {
+                if (sl.Boundary.Count < 3) continue;
+
+                double minS = double.MaxValue, maxS = double.MinValue;
+                double minH = double.MaxValue, maxH = double.MinValue;
+                foreach (P2 q in sl.Boundary)
+                {
+                    double h = ElvH(q.X, q.Y), s = ElvS(q.X, q.Y);
+                    minS = Math.Min(minS, s); maxS = Math.Max(maxS, s);
+                    minH = Math.Min(minH, h); maxH = Math.Max(maxH, h);
+                }
+
+                double zTop = sl.Elevation;
+                double zBot = zTop - sl.Thickness;
+
+                if (minS - ElvEps <= s0 && s0 <= maxS + ElvEps)
+                {
+                    foreach (var (h0, h1) in SlabCutIntervals(sl, s0))
+                        all.Add(new ElvItem(sl, ElvKind.Slab, true, ElvRect(h0, h1, zBot, zTop)));
+                }
+                else if (minS > s0)
+                {
+                    all.Add(new ElvItem(sl, ElvKind.Slab, false, ElvRect(minH, maxH, zBot, zTop)));
+                }
+            }
+
+            foreach (BeamRecord b in _frame.Beams)
+            {
+                double h1 = ElvH(b.X1, b.Y1), h2 = ElvH(b.X2, b.Y2);
+                double s1 = ElvS(b.X1, b.Y1), s2 = ElvS(b.X2, b.Y2);
+
+                bool onPlane = Math.Abs(s1 - s0) <= ElvEps && Math.Abs(s2 - s0) <= ElvEps;
+                if (!onPlane && Math.Max(s1, s2) <= s0 + ElvEps) continue; // nằm hẳn phía trước
+
+                Point[] poly;
+                if (Math.Abs(h1 - h2) < ElvEps)
+                {
+                    // Dầm vuông góc mặt phẳng: thấy tiết diện (bề rộng theo phương ngang)
+                    double hw = b.Width / 2.0;
+                    poly = ElvRect(h1 - hw, h1 + hw, Math.Min(b.Z1, b.Z2) - b.Height, Math.Max(b.Z1, b.Z2));
+                }
+                else
+                {
+                    // Mặt trên dầm tại Z, mặt dưới thấp hơn Height (khớp FrameExtruder.CreateBeamMesh)
+                    poly = new[]
+                    {
+                        new Point(h1, b.Z1), new Point(h2, b.Z2),
+                        new Point(h2, b.Z2 - b.Height), new Point(h1, b.Z1 - b.Height)
+                    };
+                }
+                all.Add(new ElvItem(b, ElvKind.Beam, onPlane, poly));
+            }
+
+            foreach (ColumnRecord c in _frame.Columns)
+            {
+                double h = ElvH(c.X, c.Y);
+                double s = ElvS(c.X, c.Y);
+                double hHalf = xPlane ? c.Depth / 2.0 : c.Width / 2.0;   // nửa bề rộng theo phương ngang
+                double sHalf = xPlane ? c.Width / 2.0 : c.Depth / 2.0;   // nửa bề rộng theo phương sâu
+
+                bool inPlane = Math.Abs(s - s0) <= sHalf + ElvEps;
+                if (!inPlane && s - sHalf <= s0) continue;               // nằm hẳn phía trước
+
+                all.Add(new ElvItem(c, ElvKind.Column, inPlane, ElvRect(h - hHalf, h + hHalf, c.ZBottom, c.ZTop)));
+            }
+
+            // OrderBy ổn định: mờ trước, đậm sau; trong mỗi nhóm: sàn → dầm → cột
+            return all.OrderBy(i => i.InPlane ? 1 : 0).ThenBy(i => (int)i.Kind).ToList();
+        }
+
+        private void DrawElevation()
+        {
+            if (_elvPlane == null || _lastXs == null || _lastYs == null || _frame.StoriesZ.Count < 2) return;
+
+            double[] gridH = ElvGridH();
+            GridCanvas.Children.Clear();
+            DrawElevationGridAndLevels(gridH);
+            DrawElevationElements();
+            DrawElevationDimensions(gridH);
+            DrawElevationTitle();
+        }
+
+        private void DrawElevationGridAndLevels(double[] gridH)
+        {
+            var axisBrush = Brushes.Red;
+            var axisDash = new DoubleCollection { 12, 4, 2, 4 };
+            var levelBrush = new SolidColorBrush(Color.FromRgb(100, 116, 139));
+            var levelDash = new DoubleCollection { 4, 3 };
+            var levelText = new SolidColorBrush(Color.FromRgb(148, 163, 184));
+
+            double h0 = gridH[0], h1 = gridH[^1];
+            double zBot = _frame.StoriesZ[0], zTop = _frame.StoriesZ[^1];
+
+            // Đường cao độ các tầng (đường đáy đậm, liền)
+            for (int k = 0; k < _frame.StoriesZ.Count; k++)
+            {
+                double z = _frame.StoriesZ[k];
+                Point a = ToScreen(h0 - AxisExtension, z);
+                Point b = ToScreen(h1 + AxisExtension, z);
+                if (k == 0)
+                    AddLine(a, b, levelBrush, 2.5, null);
+                else
+                    AddLine(a, b, levelBrush, 1, levelDash);
+
+                string name = k == 0 ? "Base" : $"T{k}";
+                AddText(new Point(a.X - 6, a.Y), $"{name}  +{z:0.###}", levelText, 12, 1.0, 0.5);
+            }
+
+            // Các trục đứng
+            for (int i = 0; i < gridH.Length; i++)
+            {
+                Point bottom = ToScreen(gridH[i], zBot - AxisExtension);
+                Point top = ToScreen(gridH[i], zTop + AxisExtension);
+                AddLine(bottom, top, axisBrush, 1.2, axisDash);
+
+                // Trục ngang là X → nhãn số; trục ngang là Y → nhãn chữ (đúng quy ước DrawAxes của mặt bằng)
+                string label = _elvPlane!.IsXPlane ? ((char)('A' + i)).ToString() : (i + 1).ToString();
+                AddBubble(new Point(top.X, top.Y - BubbleRadius), label);
+            }
+        }
+
+        private (Color Fill, Color Stroke) ElvColors(ElvKind kind, bool inPlane)
+        {
+            return kind switch
+            {
+                ElvKind.Slab => inPlane
+                    ? (Color.FromRgb(124, 170, 80), Color.FromRgb(156, 204, 101))
+                    : (Color.FromArgb(55, 156, 204, 101), Color.FromArgb(110, 156, 204, 101)),
+                ElvKind.Beam => inPlane
+                    ? (Color.FromRgb(239, 138, 60), Color.FromRgb(251, 191, 116))
+                    : (Color.FromArgb(65, 239, 138, 60), Color.FromArgb(120, 251, 191, 116)),
+                _ => inPlane
+                    ? (Color.FromRgb(120, 144, 156), Color.FromRgb(226, 232, 240))
+                    : (Color.FromArgb(70, 120, 144, 156), Color.FromArgb(120, 226, 232, 240)),
+            };
+        }
+
+        private void DrawElevationElements()
+        {
+            var selStroke = new SolidColorBrush(Color.FromRgb(250, 204, 21));
+
+            foreach (ElvItem it in BuildElevationItems())
+            {
+                bool isSel = _selected.Contains(it.Element);
+                var (fill, stroke) = ElvColors(it.Kind, it.InPlane);
+
+                var poly = new Polygon
+                {
+                    Points = new PointCollection(it.Poly.Select(p => ToScreen(p.X, p.Y))),
+                    Fill = new SolidColorBrush(fill),
+                    Stroke = isSel ? selStroke : new SolidColorBrush(stroke),
+                    StrokeThickness = isSel ? 2.6 : (it.InPlane ? 1.2 : 0.8)
+                };
+                if (!it.InPlane && !isSel)
+                    poly.StrokeDashArray = new DoubleCollection { 3, 2 };
+
+                GridCanvas.Children.Add(poly);
+            }
+        }
+
+        private void DrawElevationDimensions(double[] gridH)
+        {
+            double zBot = _frame.StoriesZ[0];
+            double hMax = gridH[^1];
+
+            for (int i = 0; i < gridH.Length - 1; i++)
+            {
+                Point a = ToScreen(gridH[i], zBot - DimOffset);
+                Point b = ToScreen(gridH[i + 1], zBot - DimOffset);
+                AddLine(a, b, Brushes.LimeGreen, 1, null);
+                AddTick(a); AddTick(b);
+                AddLabel(new Point((a.X + b.X) / 2, a.Y - 10), ToMillimetre(gridH[i + 1] - gridH[i]), 0);
+            }
+
+            for (int k = 0; k < _frame.StoriesZ.Count - 1; k++)
+            {
+                Point a = ToScreen(hMax + DimOffset, _frame.StoriesZ[k]);
+                Point b = ToScreen(hMax + DimOffset, _frame.StoriesZ[k + 1]);
+                AddLine(a, b, Brushes.LimeGreen, 1, null);
+                AddTick(a); AddTick(b);
+                AddLabel(new Point(a.X - 10, (a.Y + b.Y) / 2), ToMillimetre(_frame.StoriesZ[k + 1] - _frame.StoriesZ[k]), -90);
+            }
+        }
+
+        private void DrawElevationTitle()
+        {
+            string dir = _elvPlane!.IsXPlane ? "nhìn từ +X về -X" : "nhìn từ -Y về +Y";
+            string text = $"Elevation {_elvPlane.Label}  |  {dir}  |  nét mờ: cấu kiện phía sau mặt phẳng";
+            AddText(new Point(12, Math.Max(20, GridCanvas.ActualHeight - 10)), text,
+                    new SolidColorBrush(Color.FromRgb(148, 163, 184)), 12, 0.0, 1.0);
+        }
+
+        private void AddText(Point p, string text, Brush brush, double fontSize, double anchorX, double anchorY)
+        {
+            var tb = new TextBlock { Text = text, Foreground = brush, FontSize = fontSize };
+            tb.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            Size s = tb.DesiredSize;
+            Canvas.SetLeft(tb, p.X - s.Width * anchorX);
+            Canvas.SetTop(tb, p.Y - s.Height * anchorY);
+            GridCanvas.Children.Add(tb);
+        }
+
+        /// <summary>Hộp bao trên màn hình của hình chiếu, nới ra tối thiểu minSize px để dễ click cấu kiện mỏng (sàn).</summary>
+        private Rect ElvScreenBounds(ElvItem it, double minSize)
+        {
+            double l = double.MaxValue, t = double.MaxValue, r = double.MinValue, b = double.MinValue;
+            foreach (Point wp in it.Poly)
+            {
+                Point sp = ToScreen(wp.X, wp.Y);
+                l = Math.Min(l, sp.X); r = Math.Max(r, sp.X);
+                t = Math.Min(t, sp.Y); b = Math.Max(b, sp.Y);
+            }
+
+            if (r - l < minSize) { double d = (minSize - (r - l)) / 2.0; l -= d; r += d; }
+            if (b - t < minSize) { double d = (minSize - (b - t)) / 2.0; t -= d; b += d; }
+            return new Rect(new Point(l, t), new Point(r, b));
+        }
+
+        private IStructuralElement? PickElevationAt(Point mousePx)
+        {
+            List<ElvItem> items = BuildElevationItems();
+            // Duyệt ngược: cột → dầm → sàn (phần vẽ sau nằm trên)
+            for (int i = items.Count - 1; i >= 0; i--)
+            {
+                if (!items[i].InPlane) continue;
+                if (ElvScreenBounds(items[i], 8).Contains(mousePx))
+                    return items[i].Element;
+            }
+            return null;
+        }
+
+        private List<IStructuralElement> SelectElevationInBox(Point p0, Point p1, bool crossing)
+        {
+            var result = new List<IStructuralElement>();
+            var box = new Rect(p0, p1);
+
+            foreach (ElvItem it in BuildElevationItems())
+            {
+                if (!it.InPlane) continue;
+                Rect rb = ElvScreenBounds(it, 4);
+                bool hit = crossing ? rb.IntersectsWith(box) : box.Contains(rb);
+                if (hit && !result.Contains(it.Element))
+                    result.Add(it.Element);
+            }
+            return result;
         }
 
         // =====================================================================
@@ -2101,7 +2712,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
             else if (_lastXs != null && _lastYs != null)
             {
                 double factor = e.Delta > 0 ? 1.15 : 0.85;
-                _scale = Math.Clamp(_scale * factor, 8, 200);
+                _scale = Math.Clamp(_scale * factor, 2, 200);
                 Redraw2DOnly();
             }
         }
@@ -2145,6 +2756,13 @@ namespace BTL_DHMT_0304168_68Th2.Views
             else if (e.Key == Key.Delete && _selected.Count > 0)
             {
                 DeleteSelected();
+                e.Handled = true;
+            }
+            else if (_isElevationView && (e.Key == Key.PageUp || e.Key == Key.PageDown))
+            {
+                int next = CmbElevationPlane.SelectedIndex + (e.Key == Key.PageDown ? 1 : -1);
+                if (next >= 0 && next < CmbElevationPlane.Items.Count)
+                    CmbElevationPlane.SelectedIndex = next;
                 e.Handled = true;
             }
         }

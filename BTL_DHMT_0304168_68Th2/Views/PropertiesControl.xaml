@@ -99,13 +99,30 @@
                 <TextBlock Text="Chiều cao tầng (m):" Margin="0,0,0,3" />
                 <TextBox x:Name="TxtStoryHeights" Text="3.6 3.6 3.6" Margin="0,0,0,8" />
 
-                <Button Content="Vẽ lưới trục"
-                        Style="{StaticResource PanelActionBtnStyle}"
-                        Background="{StaticResource Brush.Primary}"
-                        BorderBrush="{StaticResource Brush.Primary}"
-                        Padding="12,5"
-                        HorizontalAlignment="Stretch"
-                        Click="BtnDraw_Click" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <Button Grid.Column="0"
+                            Content="Vẽ lưới trục"
+                            ToolTip="Tạo lưới mới từ các thông số trên (xóa cột, dầm, sàn đã vẽ)"
+                            Style="{StaticResource PanelActionBtnStyle}"
+                            Background="{StaticResource Brush.Primary}"
+                            BorderBrush="{StaticResource Brush.Primary}"
+                            Padding="12,5"
+                            Margin="0,0,6,0"
+                            HorizontalAlignment="Stretch"
+                            Click="BtnDraw_Click" />
+
+                    <Button Grid.Column="1"
+                            Content="Update"
+                            ToolTip="Cập nhật lưới theo nhịp / chiều cao tầng vừa sửa, giữ nguyên cột, dầm, sàn đã vẽ"
+                            Style="{StaticResource PanelActionBtnStyle}"
+                            Padding="14,5"
+                            Click="BtnUpdate_Click" />
+                </Grid>
 
                 <Border Height="1" Background="{StaticResource Brush.Border}" Margin="0,12,0,10" />
 

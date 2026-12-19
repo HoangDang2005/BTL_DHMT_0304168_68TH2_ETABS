@@ -156,6 +156,31 @@ namespace BTL_DHMT_0304168_68Th2.Views
             _syncingSelection = false;
         }
 
+        /// <summary>Đánh dấu tầng đang làm việc trên cây (không phát lại sự kiện StorySelected).</summary>
+        public void SelectStory(int storyIndex)
+        {
+            _syncingSelection = true;
+            try
+            {
+                _lastSelectedElementId = null;
+                ClearTreeSelection();
+
+                StoryTreeNode? node = _stories.FirstOrDefault(s => s.StoryIndex == storyIndex);
+                if (node == null) return;
+
+                ModelTree.UpdateLayout();
+                if (ModelTree.ItemContainerGenerator.ContainerFromItem(node) is TreeViewItem item)
+                {
+                    item.IsSelected = true;
+                    item.BringIntoView();
+                }
+            }
+            finally
+            {
+                _syncingSelection = false;
+            }
+        }
+
         public void SyncSelection(IReadOnlyList<IStructuralElement> selected)
         {
             _syncingSelection = true;

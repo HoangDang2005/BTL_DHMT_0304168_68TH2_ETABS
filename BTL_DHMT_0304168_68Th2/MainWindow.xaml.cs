@@ -48,7 +48,14 @@ namespace BTL_DHMT_0304168_68Th2
                 MainStatusBar.SetStatus(isPan ? "Tool: Pan" : "Tool: Select / Orbit");
             };
             MainToolbar.StoryStepRequested += delta =>
-                MainStatusBar.SetStatus(delta > 0 ? "Story Up" : "Story Down");
+            {
+                int idx = MainViewport.StepStory(delta);   // trạng thái hiển thị do viewport báo qua StatusMessageChanged
+                if (idx >= 0)
+                {
+                    PropertiesPanel.SyncStorySelection(idx);
+                    ModelExplorer.SelectStory(idx);
+                }
+            };
             MainToolbar.ToggleVisualRequested += (key, enabled) =>
                 MainStatusBar.SetStatus($"{key}: {(enabled ? "On" : "Off")}");
             MainToolbar.LockChanged += locked =>
@@ -94,6 +101,19 @@ namespace BTL_DHMT_0304168_68Th2
                 string combined = $"{status2D} | {status3D}";
                 PropertiesPanel.SetGridStatus(combined);
                 MainStatusBar.SetStatus(combined);
+            };
+            PropertiesPanel.UpdateModelRequested += (spanX, spanY, storyHeights) =>
+            {
+                string heights = string.IsNullOrWhiteSpace(storyHeights) ? "3.6 3.6 3.6" : storyHeights;
+                bool ok = MainViewport.TryUpdateGrid(spanX, spanY, heights, out string status);
+                PropertiesPanel.SetGridStatus(status);
+                MainStatusBar.SetStatus(status);
+                if (ok)
+                {
+                    // Combo tầng bị dựng lại → đồng bộ với tầng đang làm việc của viewport
+                    PropertiesPanel.SyncStorySelection(MainViewport.ActiveStoryIndex);
+                    ModelExplorer.SelectStory(MainViewport.ActiveStoryIndex);
+                }
             };
             PropertiesPanel.ToolModeRequested += mode => MainViewport.SetToolMode(mode);
             PropertiesPanel.StorySelectionChanged += idx => MainViewport.SetActiveStory(idx);
@@ -190,8 +210,8 @@ namespace BTL_DHMT_0304168_68Th2
 
             if (normalized.Equals("Elevation", StringComparison.OrdinalIgnoreCase))
             {
-                MainViewport.SetElevationView();
-                MainStatusBar.SetStatus("View: Elevation (mặt đứng, nhìn theo trục Y)");
+                if (MainViewport.SetElevationView())
+                    MainStatusBar.SetStatus("View: Elevation 2D (mặt đứng) - chọn trục ở góc phải trên hoặc PageUp/PageDown");
                 return;
             }
 
