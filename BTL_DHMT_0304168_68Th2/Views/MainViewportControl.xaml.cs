@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -19,36 +21,111 @@ namespace BTL_DHMT_0304168_68Th2.Views
         private const double PaddingPx = 70;
         private const double AxisExtension = 1.2;
         private const double BubbleRadius = 14;
-        private const double ColumnSize = 0.4;    // kích thước tiết diện cột (m)
         private const double DimOffset = 1.2;
+        private const double DefaultColumnSize = 0.40;
+        private const double DefaultBeamWidth = 0.22;
+        private const double DefaultBeamHeight = 0.40;
+        private const double DefaultSlabThickness = 0.12;
+        private const double SnapThresholdPx = 18;
+        private const double DragThresholdPx = 4;
+
+        private double _columnSize = DefaultColumnSize;
+        private double _beamWidth = DefaultBeamWidth;
+        private double _beamHeight = DefaultBeamHeight;
+        private double _slabThickness = DefaultSlabThickness;
 
         private double[]? _lastXs;
         private double[]? _lastYs;
         private double[]? _lastZs;
 
         // =====================================================================
-        // MÔ HÌNH KHUNG & CÁC LỚP HIỂN THỊ 3D (Z-UP GIỐNG BÀI MẪU)
+        // MÔ HÌNH KHUNG, LỰA CHỌN, UNDO & CÁC LỚP HIỂN THỊ 3D (Z-UP)
         // =====================================================================
         private readonly GridFrameModel _frame = new();
+        private readonly UndoStack _undo = new();
+        private readonly HashSet<IStructuralElement> _selected = new();
+        private readonly Dictionary<IStructuralElement, MeshGeometry3D> _meshOf3D = new();
+
         private readonly Model3DGroup _lightsGroup = new();
         private readonly Model3DGroup _gridGroup = new();
-        private readonly Model3DGroup _columnsGroup = new();
+        private readonly Model3DGroup _opaqueGroup = new();
+        private readonly Model3DGroup _transparentGroup = new();
+        private readonly Model3DGroup _previewGroup = new();
         private bool _sceneInitialized;
 
+        // Vật liệu 3D (theo màu sắc SceneBuilder.cs của MiniProject3D)
+        private static readonly Material ColumnMaterial = CreateSolidMaterial(Color.FromRgb(120, 144, 156), 0.25, 24);
+        private static readonly Material BeamMaterial = CreateSolidMaterial(Color.FromRgb(239, 138, 60), 0.25, 24);
+        private static readonly Material SlabMaterial = CreateSolidMaterial(Color.FromArgb(150, 156, 204, 101), 0.1, 8);
+        private static readonly Material PreviewMaterial = CreateSolidMaterial(Color.FromArgb(120, 37, 99, 235), 0, 1);
+        private static readonly Material ColumnSelectedMaterial = CreateHighlightMaterial(ColumnMaterial);
+        private static readonly Material BeamSelectedMaterial = CreateHighlightMaterial(BeamMaterial);
+        private static readonly Material SlabSelectedMaterial = CreateHighlightMaterial(SlabMaterial);
+
         private PerspectiveCamera? _camera;
-        private Point3D _target = new Point3D(0, 0, 0);
-        private double _yawDeg = -35;   // góc xoay quanh trục Z (độ)
-        private double _pitchDeg = 25;  // góc ngẩng/cúi từ mặt phẳng XY (độ)
-        private double _distance = 35;  // khoảng cách từ camera tới _target
+        private Point3D _target = new(0, 0, 0);
+        private double _yawDeg = -35;
+        private double _pitchDeg = 25;
+        private double _distance = 35;
+        private const double FovHDeg = 55;
+
         private Point _lastMouse;
-        private bool _isDragging;
+        private Point _dragStart;
+        private bool _isNavigating;
+        private bool _isBoxSelecting;
         private bool _isPanMode;
         private bool _is3DMode;
+
+        private ViewportToolMode _toolMode = ViewportToolMode.Select;
+        private int _activeStoryIndex = -1;
+        private bool _syncingToolUi;
+
+        // Trạng thái công cụ vẽ dầm & sàn (theo Tools.cs của MiniProject3D)
+        private P2? _beamStart;
+        private readonly List<P2> _slabPoints = new();
+        private P2? _hoverGridPoint;
+
+        public event Action<string>? StatusMessageChanged;
+        public event Action<ViewportToolMode>? ToolModeChanged;
+        public event Action<IReadOnlyList<StoryOption>>? StoryOptionsChanged;
+        public event Action<int, int, int>? ModelSummaryChanged; // (columns, beams, slabs)
+        public event Action<IReadOnlyList<IStructuralElement>>? SelectionChanged;
+
+        public ViewportToolMode CurrentToolMode => _toolMode;
+        public int ColumnCount => _frame.Columns.Count;
+        public int BeamCount => _frame.Beams.Count;
+        public int SlabCount => _frame.Slabs.Count;
 
         public MainViewportControl()
         {
             InitializeComponent();
         }
+
+        private static Material CreateSolidMaterial(Color color, double ks, double shininess)
+        {
+            var group = new MaterialGroup();
+            group.Children.Add(new DiffuseMaterial(new SolidColorBrush(color)));
+            if (ks > 0)
+            {
+                byte s = (byte)(255 * ks);
+                group.Children.Add(new SpecularMaterial(new SolidColorBrush(Color.FromRgb(s, s, s)), shininess));
+            }
+            group.Freeze();
+            return group;
+        }
+
+        private static Material CreateHighlightMaterial(Material baseMat)
+        {
+            var group = new MaterialGroup();
+            group.Children.Add(baseMat);
+            group.Children.Add(new EmissiveMaterial(new SolidColorBrush(Color.FromRgb(185, 105, 0))));
+            group.Freeze();
+            return group;
+        }
+
+        // =====================================================================
+        // QUẢN LÝ CHẾ ĐỘ XEM, CÔNG CỤ, TẦNG & TIẾT DIỆN
+        // =====================================================================
 
         public void SetViewMode(bool is3D)
         {
@@ -56,11 +133,324 @@ namespace BTL_DHMT_0304168_68Th2.Views
             GridCanvas.Visibility = is3D ? Visibility.Collapsed : Visibility.Visible;
             Viewport3D.Visibility = is3D ? Visibility.Visible : Visibility.Collapsed;
 
+            CancelTransientInteraction();
+
             if (!is3D && _lastXs != null && _lastYs != null)
                 Redraw();
+            else if (is3D)
+                RebuildAll3D();
+
+            UpdateHintText();
         }
 
-        public void SetPanMode(bool isPan) => _isPanMode = isPan;
+        public void SetPanMode(bool isPan)
+        {
+            _isPanMode = isPan;
+            if (isPan && _toolMode != ViewportToolMode.Select)
+                SetToolMode(ViewportToolMode.Select);
+            UpdateCursor();
+        }
+
+        public void SetToolMode(ViewportToolMode mode)
+        {
+            _toolMode = mode;
+            CancelTransientInteraction();
+
+            if (!_syncingToolUi)
+            {
+                _syncingToolUi = true;
+                QuickSelect.IsChecked = mode == ViewportToolMode.Select;
+                QuickColumn.IsChecked = mode == ViewportToolMode.DrawColumn;
+                QuickBeam.IsChecked = mode == ViewportToolMode.DrawBeam;
+                QuickSlab.IsChecked = mode == ViewportToolMode.DrawSlab;
+                _syncingToolUi = false;
+            }
+
+            UpdateCursor();
+            UpdateHintText();
+            ToolModeChanged?.Invoke(mode);
+            StatusMessageChanged?.Invoke(GetToolHint());
+        }
+
+        public void SetActiveStory(int storyIndex)
+        {
+            _activeStoryIndex = storyIndex;
+            CancelTransientInteraction();
+            RefreshScene();
+            UpdateHintText();
+        }
+
+        public void SetSectionSizes(double colSize, double beamWidth, double beamHeight, double slabThickness)
+        {
+            if (colSize >= 0.05) _columnSize = colSize;
+            if (beamWidth >= 0.05) _beamWidth = beamWidth;
+            if (beamHeight >= 0.05) _beamHeight = beamHeight;
+            if (slabThickness >= 0.05) _slabThickness = slabThickness;
+        }
+
+        public bool Undo()
+        {
+            CancelTransientInteraction();
+            if (!_undo.Undo())
+            {
+                StatusMessageChanged?.Invoke("Không có thao tác để hoàn tác.");
+                return false;
+            }
+
+            PruneSelection();
+            RefreshScene();
+            NotifySummary();
+            NotifySelection();
+            StatusMessageChanged?.Invoke($"Đã hoàn tác ({SummaryShort()}).");
+            return true;
+        }
+
+        public bool Redo()
+        {
+            CancelTransientInteraction();
+            if (!_undo.Redo())
+            {
+                StatusMessageChanged?.Invoke("Không có thao tác để làm lại.");
+                return false;
+            }
+
+            PruneSelection();
+            RefreshScene();
+            NotifySummary();
+            NotifySelection();
+            StatusMessageChanged?.Invoke($"Đã làm lại ({SummaryShort()}).");
+            return true;
+        }
+
+        public bool DeleteSelected()
+        {
+            if (_selected.Count == 0)
+            {
+                StatusMessageChanged?.Invoke("Chưa chọn cấu kiện nào để xóa.");
+                return false;
+            }
+
+            var toDelete = _selected.ToList();
+            var cmds = toDelete.Select(el => (IUndoCommand)new DelegateCommand(
+                execute: () => _frame.RemoveElement(el),
+                undo: () => _frame.AddElement(el)));
+
+            _undo.Do(new BatchCommand(cmds));
+            _selected.Clear();
+            RefreshScene();
+            NotifySummary();
+            NotifySelection();
+            StatusMessageChanged?.Invoke($"Đã xóa {toDelete.Count} cấu kiện (Ctrl+Z để hoàn tác).");
+            return true;
+        }
+
+        public void ApplyEditToSelected(string? newName, double? dim1, double? dim2)
+        {
+            if (_selected.Count == 0) return;
+
+            var cmds = new List<IUndoCommand>();
+
+            // Đổi tên khi chỉ chọn 1 cấu kiện
+            if (_selected.Count == 1 && !string.IsNullOrWhiteSpace(newName))
+            {
+                IStructuralElement el = _selected.First();
+                string oldName = el.Name;
+                string trimmed = newName.Trim();
+                if (oldName != trimmed)
+                {
+                    cmds.Add(new DelegateCommand(
+                        execute: () => el.Name = trimmed,
+                        undo: () => el.Name = oldName));
+                }
+            }
+
+            // Đổi tiết diện / chiều dày (cho phép sửa hàng loạt khi cùng loại)
+            if (dim1.HasValue && dim1.Value >= 0.05)
+            {
+                foreach (IStructuralElement el in _selected)
+                {
+                    switch (el)
+                    {
+                        case ColumnRecord col:
+                            double oldCW = col.Width, oldCD = col.Depth;
+                            double newCW = dim1.Value;
+                            double newCD = dim2.HasValue && dim2.Value >= 0.05 ? dim2.Value : dim1.Value;
+                            if (Math.Abs(oldCW - newCW) > 1e-6 || Math.Abs(oldCD - newCD) > 1e-6)
+                            {
+                                cmds.Add(new DelegateCommand(
+                                    execute: () => { col.Width = newCW; col.Depth = newCD; },
+                                    undo: () => { col.Width = oldCW; col.Depth = oldCD; }));
+                            }
+                            break;
+
+                        case BeamRecord bm:
+                            double oldBW = bm.Width, oldBH = bm.Height;
+                            double newBW = dim1.Value;
+                            double newBH = dim2.HasValue && dim2.Value >= 0.05 ? dim2.Value : oldBH;
+                            if (Math.Abs(oldBW - newBW) > 1e-6 || Math.Abs(oldBH - newBH) > 1e-6)
+                            {
+                                cmds.Add(new DelegateCommand(
+                                    execute: () => { bm.Width = newBW; bm.Height = newBH; },
+                                    undo: () => { bm.Width = oldBW; bm.Height = oldBH; }));
+                            }
+                            break;
+
+                        case SlabRecord sl:
+                            double oldT = sl.Thickness;
+                            double newT = dim1.Value;
+                            if (Math.Abs(oldT - newT) > 1e-6)
+                            {
+                                cmds.Add(new DelegateCommand(
+                                    execute: () => sl.Thickness = newT,
+                                    undo: () => sl.Thickness = oldT));
+                            }
+                            break;
+                    }
+                }
+            }
+
+            if (cmds.Count == 0)
+            {
+                StatusMessageChanged?.Invoke("Không có thay đổi nào để áp dụng.");
+                return;
+            }
+
+            _undo.Do(new BatchCommand(cmds));
+            RefreshScene();
+            NotifySelection();
+            StatusMessageChanged?.Invoke($"Đã cập nhật {_selected.Count} cấu kiện đang chọn.");
+        }
+
+        public void ClearElements()
+        {
+            if (_frame.Columns.Count == 0 && _frame.Beams.Count == 0 && _frame.Slabs.Count == 0)
+            {
+                StatusMessageChanged?.Invoke("Không có cột, dầm hoặc sàn nào để xóa.");
+                return;
+            }
+
+            var oldCols = _frame.Columns.ToList();
+            var oldBeams = _frame.Beams.ToList();
+            var oldSlabs = _frame.Slabs.ToList();
+            _undo.Do(new DelegateCommand(
+                execute: () =>
+                {
+                    _frame.Columns.Clear();
+                    _frame.Beams.Clear();
+                    _frame.Slabs.Clear();
+                },
+                undo: () =>
+                {
+                    _frame.Columns.Clear();
+                    _frame.Beams.Clear();
+                    _frame.Slabs.Clear();
+                    _frame.Columns.AddRange(oldCols);
+                    _frame.Beams.AddRange(oldBeams);
+                    _frame.Slabs.AddRange(oldSlabs);
+                }));
+
+            _selected.Clear();
+            CancelTransientInteraction();
+            RefreshScene();
+            NotifySummary();
+            NotifySelection();
+            StatusMessageChanged?.Invoke("Đã xóa toàn bộ cột, dầm và sàn (Ctrl+Z để hoàn tác).");
+        }
+
+        public void ClearSelection()
+        {
+            if (_selected.Count == 0) return;
+            _selected.Clear();
+            RefreshScene();
+            NotifySelection();
+        }
+
+        private void PruneSelection()
+        {
+            var alive = new HashSet<IStructuralElement>(_frame.AllElements());
+            _selected.RemoveWhere(el => !alive.Contains(el));
+        }
+
+        private string SummaryShort()
+            => $"{_frame.Columns.Count} cột, {_frame.Beams.Count} dầm, {_frame.Slabs.Count} sàn";
+
+        private void QuickTool_Checked(object sender, RoutedEventArgs e)
+        {
+            if (_syncingToolUi || !IsLoaded) return;
+            ViewportToolMode mode = sender == QuickColumn
+                ? ViewportToolMode.DrawColumn
+                : sender == QuickBeam
+                    ? ViewportToolMode.DrawBeam
+                    : sender == QuickSlab
+                        ? ViewportToolMode.DrawSlab
+                        : ViewportToolMode.Select;
+
+            SetToolMode(mode);
+            ViewportHost.Focus();
+        }
+
+        private void UpdateCursor()
+        {
+            ViewportHost.Cursor = _toolMode switch
+            {
+                ViewportToolMode.DrawColumn => Cursors.Cross,
+                ViewportToolMode.DrawBeam => Cursors.Cross,
+                ViewportToolMode.DrawSlab => Cursors.Cross,
+                _ => _isPanMode ? Cursors.SizeAll : Cursors.Arrow
+            };
+        }
+
+        private string GetToolHint()
+        {
+            string storyTag = GetActiveStoryLabel();
+            return _toolMode switch
+            {
+                ViewportToolMode.DrawColumn =>
+                    $"Vẽ cột [{storyTag}]: kéo chuột quét vùng giao điểm (không cho phép vẽ trùng)",
+                ViewportToolMode.DrawBeam when _beamStart == null =>
+                    $"Vẽ dầm [{storyTag}]: click giao điểm đầu trên lưới trục",
+                ViewportToolMode.DrawBeam =>
+                    $"Vẽ dầm [{storyTag}]: click giao điểm cuối để nối tiếp (Esc / chuột phải để dừng)",
+                ViewportToolMode.DrawSlab when _slabPoints.Count == 0 =>
+                    $"Vẽ sàn [{storyTag}]: click các đỉnh giao điểm tạo đa giác sàn",
+                ViewportToolMode.DrawSlab =>
+                    $"Vẽ sàn [{storyTag}]: đã chọn {_slabPoints.Count} đỉnh — Enter / double-click / click lại đỉnh đầu để khép",
+                _ =>
+                    _is3DMode
+                        ? "Chọn: click / Ctrl+click / kéo khung | Chuột phải hoặc giữa: xoay 3D | Del: xóa"
+                        : "Chọn: click / Ctrl+click / kéo khung | Chuột phải hoặc giữa: dời | Del: xóa"
+            };
+        }
+
+        private string GetActiveStoryLabel()
+        {
+            if (_activeStoryIndex < 0 || _activeStoryIndex >= _frame.StoriesZ.Count - 1)
+                return "Tất cả tầng";
+            return $"T{_activeStoryIndex + 1} ({_frame.StoriesZ[_activeStoryIndex + 1]:0.##}m)";
+        }
+
+        private void UpdateHintText()
+        {
+            if (TxtToolHint != null)
+                TxtToolHint.Text = GetToolHint();
+        }
+
+        private void CancelTransientInteraction()
+        {
+            _isBoxSelecting = false;
+            _beamStart = null;
+            _slabPoints.Clear();
+            _hoverGridPoint = null;
+            SelRect.Visibility = Visibility.Collapsed;
+            OverlayCanvas.Children.Clear();
+            _previewGroup.Children.Clear();
+        }
+
+        private void NotifySummary()
+            => ModelSummaryChanged?.Invoke(_frame.Columns.Count, _frame.Beams.Count, _frame.Slabs.Count);
+
+        private void NotifySelection()
+            => SelectionChanged?.Invoke(_selected.ToList());
 
         public void Zoom(bool zoomIn)
         {
@@ -82,6 +472,14 @@ namespace BTL_DHMT_0304168_68Th2.Views
             UpdateCamera();
         }
 
+        public void ResetView()
+        {
+            if (_is3DMode)
+                FitCamera3D();
+            else if (_lastXs != null && _lastYs != null)
+                Redraw();
+        }
+
         private void UpdateCamera()
         {
             if (_camera == null) return;
@@ -97,11 +495,396 @@ namespace BTL_DHMT_0304168_68Th2.Views
 
             _camera.Position = eye;
             _camera.LookDirection = _target - eye;
-            _camera.UpDirection = new Vector3D(0, 0, 1); // Z-up
+            _camera.UpDirection = new Vector3D(0, 0, 1);
+        }
+
+        private void FitCamera3D()
+        {
+            var (minX, maxX, minY, maxY, minZ, maxZ) = _frame.Bounds();
+            _target = new Point3D((minX + maxX) / 2.0, (minY + maxY) / 2.0, (minZ + maxZ) / 2.0);
+            double spanMax = Math.Max(maxX - minX, Math.Max(maxY - minY, maxZ - minZ));
+            _distance = spanMax * 2.0 + 8.0;
+            _yawDeg = -35;
+            _pitchDeg = 25;
+
+            _camera = new PerspectiveCamera
+            {
+                FieldOfView = FovHDeg,
+                NearPlaneDistance = 0.05,
+                FarPlaneDistance = Math.Max(1000, _distance * 20)
+            };
+            UpdateCamera();
+            Viewport3D.Camera = _camera;
         }
 
         // =====================================================================
-        // LƯỚI TRỤC 2D (MẶT PHẲNG XY)
+        // CHIẾU 3D, BẮT ĐIỂM & TIA PICKING (THEO OrbitCamera.cs & Picking.cs)
+        // =====================================================================
+
+        private (Vector3D F, Vector3D S, Vector3D U) CameraBasis()
+        {
+            Vector3D f = _camera!.LookDirection;
+            f.Normalize();
+            Vector3D s = Vector3D.CrossProduct(f, _camera.UpDirection);
+            s.Normalize();
+            Vector3D u = Vector3D.CrossProduct(s, f);
+            return (f, s, u);
+        }
+
+        private (Point3D Origin, Vector3D Direction) RayFromPixel(Point mousePx)
+        {
+            double w = Math.Max(ViewportHost.ActualWidth, 1);
+            double h = Math.Max(ViewportHost.ActualHeight, 1);
+            double xn = 2 * mousePx.X / w - 1;
+            double yn = 1 - 2 * mousePx.Y / h;
+
+            var (f, s, u) = CameraBasis();
+            double tanHalf = Math.Tan(_camera!.FieldOfView * Math.PI / 360.0);
+            Vector3D dir = f + s * (xn * tanHalf) + u * (yn * tanHalf * (h / w));
+            return (_camera.Position, dir);
+        }
+
+        private bool Project3D(Point3D p, out double sx, out double sy)
+        {
+            sx = sy = 0;
+            if (_camera == null) return false;
+
+            double w = Math.Max(ViewportHost.ActualWidth, 1);
+            double h = Math.Max(ViewportHost.ActualHeight, 1);
+            var (f, s, u) = CameraBasis();
+
+            Vector3D d = p - _camera.Position;
+            double depth = Vector3D.DotProduct(d, f);
+            if (depth <= 1e-6) return false;
+
+            double tanHalf = Math.Tan(_camera.FieldOfView * Math.PI / 360.0);
+            double halfW = depth * tanHalf;
+            double halfH = halfW * (h / w);
+
+            double xn = Vector3D.DotProduct(d, s) / halfW;
+            double yn = Vector3D.DotProduct(d, u) / halfH;
+            sx = (xn + 1) / 2.0 * w;
+            sy = (1 - yn) / 2.0 * h;
+            return true;
+        }
+
+        private bool TryHitHorizontalPlane(Point mousePx, double zPlane, out Point3D hit)
+        {
+            hit = default;
+            if (_camera == null) return false;
+
+            var (origin, dir) = RayFromPixel(mousePx);
+            if (Math.Abs(dir.Z) < 1e-12) return false;
+            double t = (zPlane - origin.Z) / dir.Z;
+            if (t <= 0) return false;
+
+            hit = origin + dir * t;
+            return true;
+        }
+
+        private double GetWorkElevation()
+        {
+            if (_frame.StoriesZ.Count < 2) return 0;
+            if (_activeStoryIndex >= 0 && _activeStoryIndex < _frame.StoriesZ.Count - 1)
+                return _frame.StoriesZ[_activeStoryIndex + 1];
+            return _frame.StoriesZ[1];
+        }
+
+        private bool TrySnapIntersection(Point mousePx, out P2 snapped)
+        {
+            snapped = default;
+            if (_lastXs == null || _lastYs == null || _lastXs.Length == 0 || _lastYs.Length == 0)
+                return false;
+
+            double bestDist = SnapThresholdPx;
+            bool found = false;
+
+            if (!_is3DMode)
+            {
+                foreach (double x in _lastXs)
+                {
+                    foreach (double y in _lastYs)
+                    {
+                        Point p = ToScreen(x, y);
+                        double d = (p - mousePx).Length;
+                        if (d <= bestDist)
+                        {
+                            bestDist = d;
+                            snapped = new P2(x, y);
+                            found = true;
+                        }
+                    }
+                }
+            }
+            else
+            {
+                double z = GetWorkElevation();
+                foreach (double x in _lastXs)
+                {
+                    foreach (double y in _lastYs)
+                    {
+                        if (!Project3D(new Point3D(x, y, z), out double sx, out double sy))
+                            continue;
+                        double d = Math.Sqrt((sx - mousePx.X) * (sx - mousePx.X) + (sy - mousePx.Y) * (sy - mousePx.Y));
+                        if (d <= bestDist)
+                        {
+                            bestDist = d;
+                            snapped = new P2(x, y);
+                            found = true;
+                        }
+                    }
+                }
+
+                if (!found && TryHitHorizontalPlane(mousePx, z, out Point3D hit))
+                {
+                    double w = Math.Max(ViewportHost.ActualWidth, 1);
+                    double tanHalf = Math.Tan(FovHDeg * Math.PI / 360.0);
+                    double metersPerPx = 2 * _distance * tanHalf / w;
+                    double tol = SnapThresholdPx * metersPerPx;
+
+                    double gx = _lastXs.OrderBy(x => Math.Abs(x - hit.X)).First();
+                    double gy = _lastYs.OrderBy(y => Math.Abs(y - hit.Y)).First();
+                    double d = Math.Sqrt((gx - hit.X) * (gx - hit.X) + (gy - hit.Y) * (gy - hit.Y));
+                    if (d <= tol)
+                    {
+                        snapped = new P2(gx, gy);
+                        found = true;
+                    }
+                }
+            }
+
+            return found;
+        }
+
+        // =====================================================================
+        // HIT TEST & BOX SELECT CẤU KIỆN TRÊN 2D & 3D
+        // =====================================================================
+
+        private bool IsColumnVisibleIn2D(ColumnRecord col)
+        {
+            if (_activeStoryIndex < 0 || _activeStoryIndex >= _frame.StoriesZ.Count - 1) return true;
+            double z0 = _frame.StoriesZ[_activeStoryIndex];
+            double z1 = _frame.StoriesZ[_activeStoryIndex + 1];
+            return Math.Abs(col.ZBottom - z0) < 1e-3 && Math.Abs(col.ZTop - z1) < 1e-3;
+        }
+
+        private bool IsBeamVisibleIn2D(BeamRecord beam)
+        {
+            if (_activeStoryIndex < 0 || _activeStoryIndex >= _frame.StoriesZ.Count - 1) return true;
+            double targetZ = _frame.StoriesZ[_activeStoryIndex + 1];
+            return Math.Abs(beam.Z1 - targetZ) < 1e-3 && Math.Abs(beam.Z2 - targetZ) < 1e-3;
+        }
+
+        private bool IsSlabVisibleIn2D(SlabRecord slab)
+        {
+            if (_activeStoryIndex < 0 || _activeStoryIndex >= _frame.StoriesZ.Count - 1) return true;
+            double targetZ = _frame.StoriesZ[_activeStoryIndex + 1];
+            return Math.Abs(slab.Elevation - targetZ) < 1e-3;
+        }
+
+        private IStructuralElement? PickElementAt(Point mousePx)
+        {
+            if (_is3DMode)
+            {
+                if (_camera == null) return null;
+                var (origin, dir) = RayFromPixel(mousePx);
+                IStructuralElement? best = null;
+                double bestT = double.MaxValue;
+
+                foreach (var (el, mesh) in _meshOf3D)
+                {
+                    if (Picking3D.HitMesh(origin, dir, mesh, out double t) && t < bestT)
+                    {
+                        bestT = t;
+                        best = el;
+                    }
+                }
+                return best;
+            }
+
+            // Trong 2D: ưu tiên chọn Cột -> Dầm -> Sàn
+            for (int i = _frame.Columns.Count - 1; i >= 0; i--)
+            {
+                ColumnRecord c = _frame.Columns[i];
+                if (!IsColumnVisibleIn2D(c)) continue;
+                Point pt = ToScreen(c.X, c.Y);
+                double wPx = Math.Max(10, c.Width * _scale);
+                double dPx = Math.Max(10, c.Depth * _scale);
+                if (Math.Abs(mousePx.X - pt.X) <= wPx / 2 + 2 &&
+                    Math.Abs(mousePx.Y - pt.Y) <= dPx / 2 + 2)
+                    return c;
+            }
+
+            var mouseP2 = new P2(mousePx.X, mousePx.Y);
+            for (int i = _frame.Beams.Count - 1; i >= 0; i--)
+            {
+                BeamRecord b = _frame.Beams[i];
+                if (!IsBeamVisibleIn2D(b)) continue;
+                Point p1 = ToScreen(b.X1, b.Y1);
+                Point p2 = ToScreen(b.X2, b.Y2);
+                double tol = Math.Max(5, b.Width * _scale / 2.0 + 3);
+                if (Geometry2D.DistancePointToSegment(mouseP2, new P2(p1.X, p1.Y), new P2(p2.X, p2.Y)) <= tol)
+                    return b;
+            }
+
+            for (int i = _frame.Slabs.Count - 1; i >= 0; i--)
+            {
+                SlabRecord s = _frame.Slabs[i];
+                if (!IsSlabVisibleIn2D(s)) continue;
+                var polyPx = s.Boundary.Select(q => { Point sp = ToScreen(q.X, q.Y); return new P2(sp.X, sp.Y); }).ToList();
+                if (Geometry2D.PointInPolygon(mouseP2, polyPx))
+                    return s;
+            }
+
+            return null;
+        }
+
+        private List<IStructuralElement> SelectElementsInBox(Point p0, Point p1, bool crossing)
+        {
+            var result = new List<IStructuralElement>();
+            double l = Math.Min(p0.X, p1.X);
+            double r = Math.Max(p0.X, p1.X);
+            double t = Math.Min(p0.Y, p1.Y);
+            double b = Math.Max(p0.Y, p1.Y);
+
+            if (_is3DMode)
+            {
+                if (_camera == null) return result;
+                (bool Ok, double X, double Y) ProjectFn(Point3D pt)
+                {
+                    bool ok = Project3D(pt, out double sx, out double sy);
+                    return (ok, sx, sy);
+                }
+
+                foreach (var (el, mesh) in _meshOf3D)
+                {
+                    if (Picking3D.InSelectionBox3D(mesh, ProjectFn, l, r, t, b, crossing))
+                        result.Add(el);
+                }
+                return result;
+            }
+
+            // 2D Window / Crossing
+            foreach (ColumnRecord c in _frame.Columns)
+            {
+                if (!IsColumnVisibleIn2D(c)) continue;
+                Point pt = ToScreen(c.X, c.Y);
+                double hw = Math.Max(8, c.Width * _scale) / 2.0;
+                double hd = Math.Max(8, c.Depth * _scale) / 2.0;
+                double minX = pt.X - hw, maxX = pt.X + hw, minY = pt.Y - hd, maxY = pt.Y + hd;
+                bool hit = crossing
+                    ? !(maxX < l || minX > r || maxY < t || minY > b)
+                    : (minX >= l && maxX <= r && minY >= t && maxY <= b);
+                if (hit) result.Add(c);
+            }
+
+            foreach (BeamRecord bm in _frame.Beams)
+            {
+                if (!IsBeamVisibleIn2D(bm)) continue;
+                Point a = ToScreen(bm.X1, bm.Y1);
+                Point c = ToScreen(bm.X2, bm.Y2);
+                bool hit = crossing
+                    ? Geometry2D.SegmentsIntersectRect2D(a, c, l, r, t, b)
+                    : (a.X >= l && a.X <= r && a.Y >= t && a.Y <= b &&
+                       c.X >= l && c.X <= r && c.Y >= t && c.Y <= b);
+                if (hit) result.Add(bm);
+            }
+
+            foreach (SlabRecord sl in _frame.Slabs)
+            {
+                if (!IsSlabVisibleIn2D(sl)) continue;
+                var pts = sl.Boundary.Select(q => ToScreen(q.X, q.Y)).ToList();
+                bool hit;
+                if (!crossing)
+                {
+                    hit = pts.All(q => q.X >= l && q.X <= r && q.Y >= t && q.Y <= b);
+                }
+                else
+                {
+                    hit = pts.Any(q => q.X >= l && q.X <= r && q.Y >= t && q.Y <= b);
+                    if (!hit)
+                    {
+                        for (int i = 0; i < pts.Count && !hit; i++)
+                            hit = Geometry2D.SegmentsIntersectRect2D(pts[i], pts[(i + 1) % pts.Count], l, r, t, b);
+                    }
+                    if (!hit)
+                    {
+                        var polyP2 = pts.Select(q => new P2(q.X, q.Y)).ToList();
+                        var center = new P2((l + r) / 2.0, (t + b) / 2.0);
+                        hit = Geometry2D.PointInPolygon(center, polyP2);
+                    }
+                }
+                if (hit) result.Add(sl);
+            }
+
+            return result;
+        }
+
+        private List<P2> FindIntersectionsInRect(Point p0, Point p1, bool crossing)
+        {
+            var result = new List<P2>();
+            if (_lastXs == null || _lastYs == null) return result;
+
+            double l = Math.Min(p0.X, p1.X);
+            double r = Math.Max(p0.X, p1.X);
+            double t = Math.Min(p0.Y, p1.Y);
+            double b = Math.Max(p0.Y, p1.Y);
+
+            foreach (double x in _lastXs)
+            {
+                foreach (double y in _lastYs)
+                {
+                    if (IsIntersectionInBox(x, y, l, r, t, b, crossing))
+                        result.Add(new P2(x, y));
+                }
+            }
+
+            return result;
+        }
+
+        private bool IsIntersectionInBox(double x, double y, double l, double r, double t, double b, bool crossing)
+        {
+            if (!_is3DMode)
+            {
+                Point p = ToScreen(x, y);
+                return p.X >= l && p.X <= r && p.Y >= t && p.Y <= b;
+            }
+
+            if (_activeStoryIndex >= 0 && _activeStoryIndex < _frame.StoriesZ.Count - 1)
+            {
+                double z0 = _frame.StoriesZ[_activeStoryIndex];
+                double z1 = _frame.StoriesZ[_activeStoryIndex + 1];
+                bool topOk = Project3D(new Point3D(x, y, z1), out double tx, out double ty)
+                             && tx >= l && tx <= r && ty >= t && ty <= b;
+                bool botOk = Project3D(new Point3D(x, y, z0), out double bx, out double by)
+                             && bx >= l && bx <= r && by >= t && by <= b;
+                return crossing ? (topOk || botOk) : topOk;
+            }
+
+            if (_frame.StoriesZ.Count < 2)
+                return Project3D(new Point3D(x, y, 0), out double px, out double py)
+                       && px >= l && px <= r && py >= t && py <= b;
+
+            if (crossing)
+            {
+                foreach (double z in _frame.StoriesZ)
+                {
+                    if (Project3D(new Point3D(x, y, z), out double sx, out double sy)
+                        && sx >= l && sx <= r && sy >= t && sy <= b)
+                        return true;
+                }
+                return false;
+            }
+
+            bool baseInside = Project3D(new Point3D(x, y, _frame.StoriesZ[0]), out double b0x, out double b0y)
+                              && b0x >= l && b0x <= r && b0y >= t && b0y <= b;
+            bool roofInside = Project3D(new Point3D(x, y, _frame.StoriesZ[^1]), out double r0x, out double r0y)
+                              && r0x >= l && r0x <= r && r0y >= t && r0y <= b;
+            return baseInside && roofInside;
+        }
+
+        // =====================================================================
+        // LƯỚI TRỤC, SÀN, DẦM, CỘT 2D (MẶT PHẲNG XY)
         // =====================================================================
 
         public bool TryDrawGrid(string spanXText, string spanYText, out string statusMessage)
@@ -116,9 +899,21 @@ namespace BTL_DHMT_0304168_68Th2.Views
             _lastXs = Accumulate(spanX);
             _lastYs = Accumulate(spanY);
 
+            _frame.GridX.Clear();
+            _frame.GridX.AddRange(_lastXs);
+            _frame.GridY.Clear();
+            _frame.GridY.AddRange(_lastYs);
+
+            _frame.ClearElements();
+            _selected.Clear();
+            _undo.Clear();
+            CancelTransientInteraction();
+
             SetViewMode(false);
             Redraw();
-            statusMessage = $"2D: {_lastXs.Length} trục X, {_lastYs.Length} trục Y (1 m = {_scale:F1} px)";
+            NotifySummary();
+            NotifySelection();
+            statusMessage = $"2D: {_lastXs.Length} trục X, {_lastYs.Length} trục Y (chưa có cột/dầm/sàn)";
             return true;
         }
 
@@ -126,6 +921,13 @@ namespace BTL_DHMT_0304168_68Th2.Views
         {
             if (!_is3DMode && _lastXs != null && _lastYs != null)
                 Redraw();
+        }
+
+        private void RefreshScene()
+        {
+            if (!_is3DMode && _lastXs != null && _lastYs != null)
+                Redraw2DOnly();
+            RebuildAll3D();
         }
 
         private void Redraw()
@@ -144,12 +946,15 @@ namespace BTL_DHMT_0304168_68Th2.Views
 
             GridCanvas.Children.Clear();
             DrawAxes(_lastXs, _lastYs);
-            DrawColumns(_lastXs, _lastYs);
+            DrawIntersectionNodes(_lastXs, _lastYs);
+            DrawSlabs2D();
+            DrawBeams2D();
+            DrawColumns2D();
             DrawDimensions(_lastXs, _lastYs);
         }
 
         private Point ToScreen(double x, double y)
-            => new Point(_originX + x * _scale, _originY - y * _scale);
+            => new(_originX + x * _scale, _originY - y * _scale);
 
         private void FitToCanvas(double totalX, double totalY)
         {
@@ -186,26 +991,106 @@ namespace BTL_DHMT_0304168_68Th2.Views
             }
         }
 
-        private void DrawColumns(double[] xs, double[] ys)
+        private void DrawIntersectionNodes(double[] xs, double[] ys)
         {
-            double sizePx = ColumnSize * _scale;
+            var nodeBrush = new SolidColorBrush(Color.FromRgb(100, 116, 139));
             foreach (double x in xs)
             {
                 foreach (double y in ys)
                 {
                     Point c = ToScreen(x, y);
-                    var col = new Rectangle
-                    {
-                        Width = sizePx,
-                        Height = sizePx,
-                        Fill = Brushes.DimGray,
-                        Stroke = Brushes.LightGray,
-                        StrokeThickness = 1
-                    };
-                    Canvas.SetLeft(col, c.X - sizePx / 2);
-                    Canvas.SetTop(col, c.Y - sizePx / 2);
-                    GridCanvas.Children.Add(col);
+                    var dot = new Ellipse { Width = 5, Height = 5, Fill = nodeBrush };
+                    Canvas.SetLeft(dot, c.X - 2.5);
+                    Canvas.SetTop(dot, c.Y - 2.5);
+                    GridCanvas.Children.Add(dot);
                 }
+            }
+        }
+
+        private void DrawSlabs2D()
+        {
+            var normalFill = new SolidColorBrush(Color.FromArgb(95, 156, 204, 101));
+            var normalStroke = new SolidColorBrush(Color.FromRgb(156, 204, 101));
+            var selFill = new SolidColorBrush(Color.FromArgb(135, 250, 204, 21));
+            var selStroke = new SolidColorBrush(Color.FromRgb(250, 204, 21));
+
+            foreach (SlabRecord sl in _frame.Slabs)
+            {
+                if (!IsSlabVisibleIn2D(sl)) continue;
+                bool isSel = _selected.Contains(sl);
+
+                var poly = new Polygon
+                {
+                    Points = new PointCollection(sl.Boundary.Select(q => ToScreen(q.X, q.Y))),
+                    Fill = isSel ? selFill : normalFill,
+                    Stroke = isSel ? selStroke : normalStroke,
+                    StrokeThickness = isSel ? 2.5 : 1.2
+                };
+                GridCanvas.Children.Add(poly);
+            }
+        }
+
+        private void DrawBeams2D()
+        {
+            var beamBrush = new SolidColorBrush(Color.FromRgb(239, 138, 60));
+            var beamStroke = new SolidColorBrush(Color.FromRgb(251, 191, 116));
+            var selBrush = new SolidColorBrush(Color.FromRgb(250, 204, 21));
+
+            foreach (BeamRecord beam in _frame.Beams)
+            {
+                if (!IsBeamVisibleIn2D(beam)) continue;
+                bool isSel = _selected.Contains(beam);
+
+                Point p1 = ToScreen(beam.X1, beam.Y1);
+                Point p2 = ToScreen(beam.X2, beam.Y2);
+                double widthPx = Math.Max(4, beam.Width * _scale);
+
+                GridCanvas.Children.Add(new Line
+                {
+                    X1 = p1.X, Y1 = p1.Y, X2 = p2.X, Y2 = p2.Y,
+                    Stroke = isSel ? selBrush : beamStroke,
+                    StrokeThickness = widthPx + (isSel ? 4 : 1.5),
+                    StrokeStartLineCap = PenLineCap.Flat,
+                    StrokeEndLineCap = PenLineCap.Flat
+                });
+
+                GridCanvas.Children.Add(new Line
+                {
+                    X1 = p1.X, Y1 = p1.Y, X2 = p2.X, Y2 = p2.Y,
+                    Stroke = beamBrush,
+                    StrokeThickness = widthPx,
+                    StrokeStartLineCap = PenLineCap.Flat,
+                    StrokeEndLineCap = PenLineCap.Flat
+                });
+            }
+        }
+
+        private void DrawColumns2D()
+        {
+            var colFill = new SolidColorBrush(Color.FromRgb(120, 144, 156));
+            var colStroke = new SolidColorBrush(Color.FromRgb(226, 232, 240));
+            var selStroke = new SolidColorBrush(Color.FromRgb(250, 204, 21));
+
+            // Vẽ cột chưa chọn trước, cột đang chọn sau để viền highlight luôn nổi bật
+            foreach (ColumnRecord col in _frame.Columns.OrderBy(c => _selected.Contains(c)))
+            {
+                if (!IsColumnVisibleIn2D(col)) continue;
+                bool isSel = _selected.Contains(col);
+
+                double wPx = Math.Max(8, col.Width * _scale);
+                double dPx = Math.Max(8, col.Depth * _scale);
+                Point c = ToScreen(col.X, col.Y);
+                var rect = new Rectangle
+                {
+                    Width = wPx,
+                    Height = dPx,
+                    Fill = colFill,
+                    Stroke = isSel ? selStroke : colStroke,
+                    StrokeThickness = isSel ? 2.8 : 1.2
+                };
+                Canvas.SetLeft(rect, c.X - wPx / 2);
+                Canvas.SetTop(rect, c.Y - dPx / 2);
+                GridCanvas.Children.Add(rect);
             }
         }
 
@@ -234,15 +1119,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
 
         private void AddLine(Point a, Point b, Brush brush, double thickness, DoubleCollection? dash)
         {
-            var line = new Line
-            {
-                X1 = a.X,
-                Y1 = a.Y,
-                X2 = b.X,
-                Y2 = b.Y,
-                Stroke = brush,
-                StrokeThickness = thickness
-            };
+            var line = new Line { X1 = a.X, Y1 = a.Y, X2 = b.X, Y2 = b.Y, Stroke = brush, StrokeThickness = thickness };
             if (dash != null) line.StrokeDashArray = dash;
             GridCanvas.Children.Add(line);
         }
@@ -283,7 +1160,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
         }
 
         // =====================================================================
-        // LƯỚI TRỤC & CỘT 3D — HỆ QUY CHIẾU (x, y, z) Z-UP
+        // LƯỚI TRỤC, CỘT, DẦM & SÀN 3D — HỆ QUY CHIẾU (x, y, z) Z-UP
         // =====================================================================
 
         private void EnsureScene3D()
@@ -294,13 +1171,11 @@ namespace BTL_DHMT_0304168_68Th2.Views
             _lightsGroup.Children.Add(new DirectionalLight(Color.FromRgb(215, 215, 215), new Vector3D(-0.6, -0.8, -1.0)));
             _lightsGroup.Children.Add(new DirectionalLight(Color.FromRgb(95, 95, 95), new Vector3D(0.9, 0.5, 0.6)));
 
-            var root = new Model3DGroup();
-            root.Children.Add(_lightsGroup);
-            root.Children.Add(_gridGroup);
-            root.Children.Add(_columnsGroup);
-
+            // Thứ tự vẽ: vật đặc trước, vật trong suốt (sàn) sau, preview cuối cùng (theo SceneBuilder.cs)
             Viewport3D.Children.Clear();
-            Viewport3D.Children.Add(new ModelVisual3D { Content = root });
+            foreach (Model3DGroup g in new[] { _lightsGroup, _gridGroup, _opaqueGroup, _transparentGroup, _previewGroup })
+                Viewport3D.Children.Add(new ModelVisual3D { Content = g });
+
             _sceneInitialized = true;
         }
 
@@ -324,30 +1199,31 @@ namespace BTL_DHMT_0304168_68Th2.Views
             _frame.GridY.AddRange(_lastYs);
             _frame.StoriesZ.Clear();
             _frame.StoriesZ.AddRange(_lastZs);
-            _frame.BuildColumnsFromGrid(ColumnSize);
+
+            _frame.ClearElements();
+            _selected.Clear();
+            _undo.Clear();
+            _activeStoryIndex = -1;
+            CancelTransientInteraction();
 
             EnsureScene3D();
-            RebuildGrid3D();
-            RebuildColumns3D();
+            RebuildAll3D();
+            FitCamera3D();
 
-            var (minX, maxX, minY, maxY, minZ, maxZ) = _frame.Bounds();
-            _target = new Point3D((minX + maxX) / 2.0, (minY + maxY) / 2.0, (minZ + maxZ) / 2.0);
-            double spanMax = Math.Max(maxX - minX, Math.Max(maxY - minY, maxZ - minZ));
-            _distance = spanMax * 2.0 + 8.0;
-            _yawDeg = -35;
-            _pitchDeg = 25;
+            StoryOptionsChanged?.Invoke(_frame.GetStoryOptions());
+            NotifySummary();
+            NotifySelection();
+            UpdateHintText();
 
-            _camera = new PerspectiveCamera
-            {
-                FieldOfView = 55,
-                NearPlaneDistance = 0.05,
-                FarPlaneDistance = Math.Max(1000, _distance * 20)
-            };
-            UpdateCamera();
-            Viewport3D.Camera = _camera;
-
-            statusMessage = $"3D: {_frame.Columns.Count} cột, {_lastZs.Length - 1} tầng (đã dựng sẵn)";
+            statusMessage = $"3D: {_lastZs.Length - 1} tầng (chưa có cột/dầm/sàn)";
             return true;
+        }
+
+        private void RebuildAll3D()
+        {
+            if (!_sceneInitialized) return;
+            RebuildGrid3D();
+            RebuildElements3D();
         }
 
         private void RebuildGrid3D()
@@ -355,11 +1231,11 @@ namespace BTL_DHMT_0304168_68Th2.Views
             _gridGroup.Children.Clear();
             if (_lastXs == null || _lastYs == null || _lastZs == null) return;
 
-            var matX = new DiffuseMaterial(new SolidColorBrush(Color.FromRgb(239, 68, 68)));   // X: đỏ
-            var matY = new DiffuseMaterial(new SolidColorBrush(Color.FromRgb(34, 197, 94)));   // Y: xanh lá
-            var matZ = new DiffuseMaterial(new SolidColorBrush(Color.FromRgb(148, 163, 184))); // Z: xám nhạt
+            var matX = new DiffuseMaterial(new SolidColorBrush(Color.FromRgb(239, 68, 68)));
+            var matY = new DiffuseMaterial(new SolidColorBrush(Color.FromRgb(34, 197, 94)));
+            var matZ = new DiffuseMaterial(new SolidColorBrush(Color.FromRgb(148, 163, 184)));
 
-            const double r = 0.03;
+            const double r = 0.025;
             double minX = -AxisExtension, maxX = _lastXs[^1] + AxisExtension;
             double minY = -AxisExtension, maxY = _lastYs[^1] + AxisExtension;
             double maxZ = _lastZs[^1] + 0.6;
@@ -377,50 +1253,46 @@ namespace BTL_DHMT_0304168_68Th2.Views
                     _gridGroup.Children.Add(CreateSegment(new Point3D(x, y, 0), new Point3D(x, y, maxZ), r, matZ));
         }
 
-        private void RebuildColumns3D()
+        private void RebuildElements3D()
         {
-            _columnsGroup.Children.Clear();
-            var colMat = new DiffuseMaterial(new SolidColorBrush(Color.FromRgb(120, 144, 156)));
+            _opaqueGroup.Children.Clear();
+            _transparentGroup.Children.Clear();
+            _meshOf3D.Clear();
 
             foreach (ColumnRecord col in _frame.Columns)
             {
-                _columnsGroup.Children.Add(
-                    CreateBox3D(col.X, col.Y, col.ZBottom, col.ZTop, col.Size, col.Size, colMat));
+                MeshGeometry3D mesh = FrameExtruder.CreateColumnMesh(col.X, col.Y, col.ZBottom, col.ZTop, col.Width, col.Depth);
+                Material mat = _selected.Contains(col) ? ColumnSelectedMaterial : ColumnMaterial;
+                _opaqueGroup.Children.Add(new GeometryModel3D(mesh, mat) { BackMaterial = mat });
+                _meshOf3D[col] = mesh;
             }
-        }
 
-        private static GeometryModel3D CreateBox3D(
-            double x, double y, double zBottom, double zTop,
-            double sizeX, double sizeY, Material mat)
-        {
-            double hx = sizeX / 2.0;
-            double hy = sizeY / 2.0;
-
-            Point3D[] p =
+            foreach (BeamRecord beam in _frame.Beams)
             {
-                new(x - hx, y - hy, zBottom), new(x + hx, y - hy, zBottom),
-                new(x + hx, y + hy, zBottom), new(x - hx, y + hy, zBottom),
-                new(x - hx, y - hy, zTop),    new(x + hx, y - hy, zTop),
-                new(x + hx, y + hy, zTop),    new(x - hx, y + hy, zTop)
-            };
+                MeshGeometry3D mesh = FrameExtruder.CreateBeamMesh(
+                    new Point3D(beam.X1, beam.Y1, beam.Z1),
+                    new Point3D(beam.X2, beam.Y2, beam.Z2),
+                    beam.Width,
+                    beam.Height);
+                Material mat = _selected.Contains(beam) ? BeamSelectedMaterial : BeamMaterial;
+                _opaqueGroup.Children.Add(new GeometryModel3D(mesh, mat) { BackMaterial = mat });
+                _meshOf3D[beam] = mesh;
+            }
 
-            int[] tri =
+            foreach (SlabRecord slab in _frame.Slabs)
             {
-                0, 1, 2, 0, 2, 3,
-                4, 6, 5, 4, 7, 6,
-                0, 4, 5, 0, 5, 1,
-                1, 5, 6, 1, 6, 2,
-                2, 6, 7, 2, 7, 3,
-                3, 7, 4, 3, 4, 0
-            };
-
-            var mesh = new MeshGeometry3D
-            {
-                Positions = new Point3DCollection(p),
-                TriangleIndices = new Int32Collection(tri)
-            };
-
-            return new GeometryModel3D(mesh, mat) { BackMaterial = mat };
+                try
+                {
+                    MeshGeometry3D mesh = FrameExtruder.CreateSlabMesh(slab.Boundary, slab.Elevation, slab.Thickness);
+                    Material mat = _selected.Contains(slab) ? SlabSelectedMaterial : SlabMaterial;
+                    _transparentGroup.Children.Add(new GeometryModel3D(mesh, mat) { BackMaterial = mat });
+                    _meshOf3D[slab] = mesh;
+                }
+                catch (InvalidOperationException)
+                {
+                    // Bỏ qua nếu đa giác lỗi
+                }
+            }
         }
 
         private static GeometryModel3D CreateSegment(Point3D a, Point3D b, double radius, Material mat)
@@ -457,54 +1329,746 @@ namespace BTL_DHMT_0304168_68Th2.Views
         }
 
         // =====================================================================
-        // CHUỘT 3D (XOAY QUANH Z-UP, PAN, ZOOM)
+        // VẼ LỚP PHỦ XEM TRƯỚC (2D & 3D)
         // =====================================================================
 
-        private void Viewport3D_MouseDown(object sender, MouseButtonEventArgs e)
+        private void RenderColumnSelectionPreview(List<P2> hits)
         {
-            _isDragging = true;
-            _lastMouse = e.GetPosition(Viewport3D);
-            Viewport3D.CaptureMouse();
+            OverlayCanvas.Children.Clear();
+            _previewGroup.Children.Clear();
+
+            var ringBrush = new SolidColorBrush(Color.FromRgb(56, 189, 248));
+            var fillBrush = new SolidColorBrush(Color.FromArgb(90, 56, 189, 248));
+            var dupBrush = new SolidColorBrush(Color.FromArgb(110, 239, 68, 68));
+            var ranges = GetTargetStoryRanges();
+
+            foreach (P2 pt in hits)
+            {
+                bool allOccupied = ranges.Count > 0 && ranges.All(r => _frame.HasOverlappingColumn(pt.X, pt.Y, r.ZBottom, r.ZTop));
+
+                if (!_is3DMode)
+                {
+                    Point c = ToScreen(pt.X, pt.Y);
+                    double sizePx = Math.Max(10, _columnSize * _scale + 4);
+                    var r = new Rectangle
+                    {
+                        Width = sizePx,
+                        Height = sizePx,
+                        Fill = allOccupied ? dupBrush : fillBrush,
+                        Stroke = allOccupied ? Brushes.OrangeRed : ringBrush,
+                        StrokeThickness = 1.5
+                    };
+                    Canvas.SetLeft(r, c.X - sizePx / 2);
+                    Canvas.SetTop(r, c.Y - sizePx / 2);
+                    OverlayCanvas.Children.Add(r);
+                }
+                else
+                {
+                    double z = _activeStoryIndex >= 0 && _activeStoryIndex < _frame.StoriesZ.Count - 1
+                        ? _frame.StoriesZ[_activeStoryIndex + 1]
+                        : _frame.StoriesZ[^1];
+
+                    if (Project3D(new Point3D(pt.X, pt.Y, z), out double sx, out double sy))
+                    {
+                        var dot = new Ellipse
+                        {
+                            Width = 10,
+                            Height = 10,
+                            Fill = allOccupied ? dupBrush : fillBrush,
+                            Stroke = allOccupied ? Brushes.OrangeRed : ringBrush,
+                            StrokeThickness = 1.5
+                        };
+                        Canvas.SetLeft(dot, sx - 5);
+                        Canvas.SetTop(dot, sy - 5);
+                        OverlayCanvas.Children.Add(dot);
+                    }
+
+                    foreach (var (z0, z1) in ranges)
+                    {
+                        if (z1 > z0 + 1e-4 && !_frame.HasOverlappingColumn(pt.X, pt.Y, z0, z1))
+                        {
+                            MeshGeometry3D mesh = FrameExtruder.CreateColumnMesh(pt.X, pt.Y, z0, z1, _columnSize, _columnSize);
+                            _previewGroup.Children.Add(new GeometryModel3D(mesh, PreviewMaterial) { BackMaterial = PreviewMaterial });
+                        }
+                    }
+                }
+            }
         }
 
-        private void Viewport3D_MouseMove(object sender, MouseEventArgs e)
+        private void RenderBeamPreview()
         {
-            if (!_isDragging || _camera == null) return;
+            OverlayCanvas.Children.Clear();
+            _previewGroup.Children.Clear();
 
-            Point pos = e.GetPosition(Viewport3D);
+            var snapBrush = new SolidColorBrush(Color.FromRgb(56, 189, 248));
+            var startBrush = new SolidColorBrush(Color.FromRgb(251, 146, 60));
+            double z = GetWorkElevation();
+
+            if (_beamStart is { } startPt)
+                DrawOverlayMarker(startPt.X, startPt.Y, z, startBrush, 12);
+
+            if (_hoverGridPoint is { } hoverPt)
+                DrawOverlayMarker(hoverPt.X, hoverPt.Y, z, snapBrush, 10);
+
+            if (_beamStart is { } a && _hoverGridPoint is { } b && (b - a).Length > 1e-4)
+            {
+                var elevations = GetTargetElevations();
+                bool blocked = elevations.Count > 0 && elevations.All(ez => _frame.HasOverlappingBeam(a.X, a.Y, ez, b.X, b.Y, ez));
+
+                if (!_is3DMode)
+                {
+                    Point p1 = ToScreen(a.X, a.Y);
+                    Point p2 = ToScreen(b.X, b.Y);
+                    OverlayCanvas.Children.Add(new Line
+                    {
+                        X1 = p1.X, Y1 = p1.Y, X2 = p2.X, Y2 = p2.Y,
+                        Stroke = new SolidColorBrush(blocked ? Color.FromArgb(210, 239, 68, 68) : Color.FromArgb(200, 56, 189, 248)),
+                        StrokeThickness = Math.Max(4, _beamWidth * _scale),
+                        StrokeDashArray = new DoubleCollection { 4, 2 }
+                    });
+                }
+                else
+                {
+                    foreach (double beamZ in elevations)
+                    {
+                        if (_frame.HasOverlappingBeam(a.X, a.Y, beamZ, b.X, b.Y, beamZ)) continue;
+                        MeshGeometry3D mesh = FrameExtruder.CreateBeamMesh(
+                            new Point3D(a.X, a.Y, beamZ),
+                            new Point3D(b.X, b.Y, beamZ),
+                            _beamWidth,
+                            _beamHeight);
+                        _previewGroup.Children.Add(new GeometryModel3D(mesh, PreviewMaterial) { BackMaterial = PreviewMaterial });
+                    }
+                }
+            }
+        }
+
+        private void RenderSlabPreview()
+        {
+            OverlayCanvas.Children.Clear();
+            _previewGroup.Children.Clear();
+
+            var snapBrush = new SolidColorBrush(Color.FromRgb(56, 189, 248));
+            var firstBrush = new SolidColorBrush(Color.FromRgb(251, 146, 60));
+            double z = GetWorkElevation();
+
+            var previewPts = _slabPoints.ToList();
+            if (_hoverGridPoint is { } hover && (previewPts.Count == 0 || (previewPts[^1] - hover).Length > 1e-4))
+                previewPts.Add(hover);
+
+            // Đa giác xem trước khi >= 3 đỉnh
+            if (previewPts.Count >= 3)
+            {
+                bool valid = true;
+                try { Geometry2D.Triangulate(previewPts); }
+                catch (InvalidOperationException) { valid = false; }
+
+                if (valid)
+                {
+                    var elevations = GetTargetElevations();
+                    bool blocked = elevations.Count > 0 && elevations.All(ez => _frame.HasOverlappingSlab(previewPts, ez));
+
+                    if (!_is3DMode)
+                    {
+                        OverlayCanvas.Children.Add(new Polygon
+                        {
+                            Points = new PointCollection(previewPts.Select(q => ToScreen(q.X, q.Y))),
+                            Fill = new SolidColorBrush(blocked ? Color.FromArgb(65, 239, 68, 68) : Color.FromArgb(75, 56, 189, 248)),
+                            Stroke = new SolidColorBrush(blocked ? Color.FromRgb(239, 68, 68) : Color.FromRgb(56, 189, 248)),
+                            StrokeThickness = 1.5,
+                            StrokeDashArray = new DoubleCollection { 4, 2 }
+                        });
+                    }
+                    else
+                    {
+                        foreach (double slabZ in elevations)
+                        {
+                            if (_frame.HasOverlappingSlab(previewPts, slabZ)) continue;
+                            MeshGeometry3D mesh = FrameExtruder.CreateSlabMesh(previewPts, slabZ, _slabThickness);
+                            _previewGroup.Children.Add(new GeometryModel3D(mesh, PreviewMaterial) { BackMaterial = PreviewMaterial });
+                        }
+                    }
+                }
+            }
+            else if (previewPts.Count == 2 && !_is3DMode)
+            {
+                Point p1 = ToScreen(previewPts[0].X, previewPts[0].Y);
+                Point p2 = ToScreen(previewPts[1].X, previewPts[1].Y);
+                OverlayCanvas.Children.Add(new Line
+                {
+                    X1 = p1.X, Y1 = p1.Y, X2 = p2.X, Y2 = p2.Y,
+                    Stroke = new SolidColorBrush(Color.FromRgb(56, 189, 248)),
+                    StrokeThickness = 2,
+                    StrokeDashArray = new DoubleCollection { 4, 2 }
+                });
+            }
+
+            // Vẽ các đỉnh đã chọn
+            for (int i = 0; i < _slabPoints.Count; i++)
+                DrawOverlayMarker(_slabPoints[i].X, _slabPoints[i].Y, z, i == 0 ? firstBrush : snapBrush, i == 0 ? 13 : 9);
+
+            if (_hoverGridPoint is { } hp)
+                DrawOverlayMarker(hp.X, hp.Y, z, snapBrush, 10);
+        }
+
+        private void DrawOverlayMarker(double x, double y, double z, Brush stroke, double size)
+        {
+            double sx, sy;
+            if (!_is3DMode)
+            {
+                Point p = ToScreen(x, y);
+                sx = p.X;
+                sy = p.Y;
+            }
+            else
+            {
+                if (!Project3D(new Point3D(x, y, z), out sx, out sy))
+                    return;
+            }
+
+            var ring = new Ellipse
+            {
+                Width = size,
+                Height = size,
+                Stroke = stroke,
+                StrokeThickness = 2,
+                Fill = new SolidColorBrush(Color.FromArgb(55, 255, 255, 255))
+            };
+            Canvas.SetLeft(ring, sx - size / 2);
+            Canvas.SetTop(ring, sy - size / 2);
+            OverlayCanvas.Children.Add(ring);
+        }
+
+        // =====================================================================
+        // THỰC THI LỆNH VẼ CỘT, DẦM & SÀN (CHỐNG TRÙNG / CHỒNG LẤN)
+        // =====================================================================
+
+        private List<(double ZBottom, double ZTop)> GetTargetStoryRanges()
+        {
+            var ranges = new List<(double, double)>();
+            if (_frame.StoriesZ.Count < 2) return ranges;
+
+            if (_activeStoryIndex >= 0 && _activeStoryIndex < _frame.StoriesZ.Count - 1)
+            {
+                ranges.Add((_frame.StoriesZ[_activeStoryIndex], _frame.StoriesZ[_activeStoryIndex + 1]));
+            }
+            else
+            {
+                for (int k = 0; k < _frame.StoriesZ.Count - 1; k++)
+                {
+                    if (_frame.StoriesZ[k + 1] > _frame.StoriesZ[k] + 1e-4)
+                        ranges.Add((_frame.StoriesZ[k], _frame.StoriesZ[k + 1]));
+                }
+            }
+
+            return ranges;
+        }
+
+        private List<double> GetTargetElevations()
+        {
+            var levels = new List<double>();
+            if (_frame.StoriesZ.Count < 2) return levels;
+
+            if (_activeStoryIndex >= 0 && _activeStoryIndex < _frame.StoriesZ.Count - 1)
+            {
+                levels.Add(_frame.StoriesZ[_activeStoryIndex + 1]);
+            }
+            else
+            {
+                for (int k = 1; k < _frame.StoriesZ.Count; k++)
+                    levels.Add(_frame.StoriesZ[k]);
+            }
+
+            return levels;
+        }
+
+        private void CommitColumnsInIntersections(List<P2> intersections)
+        {
+            var ranges = GetTargetStoryRanges();
+            if (ranges.Count == 0)
+            {
+                StatusMessageChanged?.Invoke("Hãy dựng lưới trục với chiều cao tầng trước khi vẽ cột.");
+                return;
+            }
+
+            var added = new List<ColumnRecord>();
+            int skipped = 0;
+            foreach (P2 pt in intersections)
+            {
+                foreach (var (z0, z1) in ranges)
+                {
+                    ColumnRecord? col = _frame.CreateColumnRecord(pt.X, pt.Y, z0, z1, _columnSize, _columnSize);
+                    if (col != null) added.Add(col);
+                    else skipped++;
+                }
+            }
+
+            if (added.Count == 0)
+            {
+                StatusMessageChanged?.Invoke(
+                    intersections.Count == 0
+                        ? "Không có giao điểm trục nào trong vùng quét."
+                        : "Không thể vẽ trùng: các giao điểm trong vùng quét đã có cột.");
+                return;
+            }
+
+            var cmds = added.Select(c => (IUndoCommand)new DelegateCommand(
+                execute: () => _frame.Columns.Add(c),
+                undo: () => _frame.Columns.Remove(c)));
+            _undo.Do(new BatchCommand(cmds));
+
+            RefreshScene();
+            NotifySummary();
+
+            string skipNote = skipped > 0 ? $" (bỏ qua {skipped} vị trí đã trùng)" : "";
+            StatusMessageChanged?.Invoke($"Đã vẽ {added.Count} cột [{GetActiveStoryLabel()}]{skipNote}.");
+        }
+
+        private void CommitBeam(P2 a, P2 b)
+        {
+            var elevations = GetTargetElevations();
+            if (elevations.Count == 0)
+            {
+                StatusMessageChanged?.Invoke("Hãy dựng lưới trục với chiều cao tầng trước khi vẽ dầm.");
+                return;
+            }
+
+            var added = new List<BeamRecord>();
+            int skipped = 0;
+            foreach (double z in elevations)
+            {
+                BeamRecord? beam = _frame.CreateBeamRecord(a.X, a.Y, z, b.X, b.Y, z, _beamWidth, _beamHeight);
+                if (beam != null) added.Add(beam);
+                else skipped++;
+            }
+
+            if (added.Count == 0)
+            {
+                StatusMessageChanged?.Invoke("Không thể vẽ trùng hoặc chồng lấn lên dầm đã có.");
+                return;
+            }
+
+            var cmds = added.Select(bm => (IUndoCommand)new DelegateCommand(
+                execute: () => _frame.Beams.Add(bm),
+                undo: () => _frame.Beams.Remove(bm)));
+            _undo.Do(new BatchCommand(cmds));
+
+            RefreshScene();
+            NotifySummary();
+
+            string skipNote = skipped > 0 ? $" (bỏ qua {skipped} tầng bị trùng)" : "";
+            StatusMessageChanged?.Invoke(
+                $"Đã vẽ {added.Count} dầm ({added[0].Width * 1000:0}x{added[0].Height * 1000:0} mm) [{GetActiveStoryLabel()}]{skipNote}.");
+        }
+
+        private void CommitSlab()
+        {
+            if (_slabPoints.Count < 3)
+            {
+                CancelTransientInteraction();
+                UpdateHintText();
+                StatusMessageChanged?.Invoke("Sàn cần ít nhất 3 đỉnh giao điểm.");
+                return;
+            }
+
+            var elevations = GetTargetElevations();
+            if (elevations.Count == 0)
+            {
+                CancelTransientInteraction();
+                StatusMessageChanged?.Invoke("Hãy dựng lưới trục với chiều cao tầng trước khi vẽ sàn.");
+                return;
+            }
+
+            try
+            {
+                Geometry2D.Triangulate(_slabPoints);
+            }
+            catch (InvalidOperationException ex)
+            {
+                CancelTransientInteraction();
+                UpdateHintText();
+                StatusMessageChanged?.Invoke($"Đa giác sàn không hợp lệ: {ex.Message}");
+                return;
+            }
+
+            var added = new List<SlabRecord>();
+            int skipped = 0;
+            foreach (double z in elevations)
+            {
+                SlabRecord? slab = _frame.CreateSlabRecord(_slabPoints, z, _slabThickness);
+                if (slab != null) added.Add(slab);
+                else skipped++;
+            }
+
+            CancelTransientInteraction();
+            UpdateHintText();
+
+            if (added.Count == 0)
+            {
+                StatusMessageChanged?.Invoke("Không thể vẽ trùng hoặc chồng lấn lên sàn đã có.");
+                return;
+            }
+
+            var cmds = added.Select(s => (IUndoCommand)new DelegateCommand(
+                execute: () => _frame.Slabs.Add(s),
+                undo: () => _frame.Slabs.Remove(s)));
+            _undo.Do(new BatchCommand(cmds));
+
+            RefreshScene();
+            NotifySummary();
+
+            string skipNote = skipped > 0 ? $" (bỏ qua {skipped} tầng bị trùng)" : "";
+            StatusMessageChanged?.Invoke(
+                $"Đã vẽ {added.Count} sàn (dày {added[0].Thickness * 1000:0} mm) [{GetActiveStoryLabel()}]{skipNote}.");
+        }
+
+        // =====================================================================
+        // XỬ LÝ CHUỘT & PHÍM TRÊN VIEWPORT (CẢ 2D & 3D)
+        // =====================================================================
+
+        private void ViewportHost_MouseDown(object sender, MouseButtonEventArgs e)
+        {
+            ViewportHost.Focus();
+            Point pos = e.GetPosition(ViewportHost);
+            _lastMouse = pos;
+            _dragStart = pos;
+
+            // Chuột phải hủy chuỗi dầm/sàn, hoặc dùng để xoay/dời camera
+            if (e.ChangedButton == MouseButton.Right)
+            {
+                if (_toolMode == ViewportToolMode.DrawBeam && _beamStart != null)
+                {
+                    CancelTransientInteraction();
+                    UpdateHintText();
+                    StatusMessageChanged?.Invoke(GetToolHint());
+                    return;
+                }
+                if (_toolMode == ViewportToolMode.DrawSlab && _slabPoints.Count > 0)
+                {
+                    CancelTransientInteraction();
+                    UpdateHintText();
+                    StatusMessageChanged?.Invoke(GetToolHint());
+                    return;
+                }
+
+                _isNavigating = true;
+                ViewportHost.CaptureMouse();
+                return;
+            }
+
+            if (e.ChangedButton == MouseButton.Middle)
+            {
+                _isNavigating = true;
+                ViewportHost.CaptureMouse();
+                return;
+            }
+
+            if (e.ChangedButton != MouseButton.Left) return;
+
+            if (_toolMode == ViewportToolMode.Select)
+            {
+                if (_isPanMode)
+                {
+                    _isNavigating = true;
+                    ViewportHost.CaptureMouse();
+                    return;
+                }
+
+                _isBoxSelecting = true;
+                ViewportHost.CaptureMouse();
+                return;
+            }
+
+            if (_lastXs == null || _lastYs == null)
+            {
+                StatusMessageChanged?.Invoke("Hãy chọn New Model → Vẽ lưới trục trước.");
+                return;
+            }
+
+            if (_toolMode == ViewportToolMode.DrawColumn)
+            {
+                _isBoxSelecting = true;
+                ViewportHost.CaptureMouse();
+                return;
+            }
+
+            if (_toolMode == ViewportToolMode.DrawBeam)
+            {
+                if (e.ClickCount == 2)
+                {
+                    CancelTransientInteraction();
+                    UpdateHintText();
+                    StatusMessageChanged?.Invoke(GetToolHint());
+                    return;
+                }
+
+                if (TrySnapIntersection(pos, out P2 pt))
+                {
+                    if (_beamStart == null)
+                    {
+                        _beamStart = pt;
+                        _hoverGridPoint = pt;
+                        RenderBeamPreview();
+                        UpdateHintText();
+                        StatusMessageChanged?.Invoke(GetToolHint());
+                    }
+                    else
+                    {
+                        if ((pt - _beamStart.Value).Length > 1e-4)
+                            CommitBeam(_beamStart.Value, pt);
+                        _beamStart = pt;
+                        _hoverGridPoint = pt;
+                        RenderBeamPreview();
+                        UpdateHintText();
+                    }
+                }
+                else
+                {
+                    StatusMessageChanged?.Invoke("Hãy click gần giao điểm lưới trục để bắt điểm vẽ dầm.");
+                }
+                return;
+            }
+
+            if (_toolMode == ViewportToolMode.DrawSlab)
+            {
+                if (e.ClickCount == 2)
+                {
+                    CommitSlab();
+                    return;
+                }
+
+                if (TrySnapIntersection(pos, out P2 pt))
+                {
+                    // Click lại vào đỉnh đầu khi đã có >= 3 đỉnh để khép đa giác sàn
+                    if (_slabPoints.Count >= 3 && (pt - _slabPoints[0]).Length < 1e-4)
+                    {
+                        CommitSlab();
+                        return;
+                    }
+
+                    if (_slabPoints.Count == 0 || (pt - _slabPoints[^1]).Length > 1e-4)
+                    {
+                        _slabPoints.Add(pt);
+                        _hoverGridPoint = pt;
+                        RenderSlabPreview();
+                        UpdateHintText();
+                        StatusMessageChanged?.Invoke(GetToolHint());
+                    }
+                }
+                else
+                {
+                    StatusMessageChanged?.Invoke("Hãy click gần giao điểm lưới trục để thêm đỉnh sàn.");
+                }
+            }
+        }
+
+        private void ViewportHost_MouseMove(object sender, MouseEventArgs e)
+        {
+            Point pos = e.GetPosition(ViewportHost);
             double dx = pos.X - _lastMouse.X;
             double dy = pos.Y - _lastMouse.Y;
             _lastMouse = pos;
 
-            if (_isPanMode || e.MiddleButton == MouseButtonState.Pressed)
+            if (_isNavigating)
             {
-                double factor = _distance * 0.0015;
-                Vector3D right = Vector3D.CrossProduct(_camera.LookDirection, _camera.UpDirection);
-                if (right.LengthSquared > 1e-6)
+                if (!_is3DMode)
                 {
-                    right.Normalize();
-                    Vector3D camUp = Vector3D.CrossProduct(right, _camera.LookDirection);
-                    camUp.Normalize();
-                    _target += -right * dx * factor + camUp * dy * factor;
-                    UpdateCamera();
+                    _originX += dx;
+                    _originY += dy;
+                    Redraw2DOnly();
+                }
+                else if (_camera != null)
+                {
+                    bool pan = _isPanMode || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+                    if (pan)
+                    {
+                        double factor = _distance * 0.0015;
+                        Vector3D right = Vector3D.CrossProduct(_camera.LookDirection, _camera.UpDirection);
+                        if (right.LengthSquared > 1e-6)
+                        {
+                            right.Normalize();
+                            Vector3D camUp = Vector3D.CrossProduct(right, _camera.LookDirection);
+                            camUp.Normalize();
+                            _target += -right * dx * factor + camUp * dy * factor;
+                            UpdateCamera();
+                        }
+                    }
+                    else
+                    {
+                        _yawDeg -= dx * 0.45;
+                        _pitchDeg = Math.Clamp(_pitchDeg + dy * 0.45, -85, 85);
+                        UpdateCamera();
+                    }
+                }
+                return;
+            }
+
+            if (_isBoxSelecting && e.LeftButton == MouseButtonState.Pressed)
+            {
+                if (Math.Abs(pos.X - _dragStart.X) > DragThresholdPx ||
+                    Math.Abs(pos.Y - _dragStart.Y) > DragThresholdPx)
+                {
+                    bool crossing = pos.X < _dragStart.X;
+                    SelRect.Visibility = Visibility.Visible;
+                    SelRect.Stroke = crossing ? Brushes.LimeGreen : new SolidColorBrush(Color.FromRgb(59, 130, 246));
+                    SelRect.StrokeDashArray = crossing ? new DoubleCollection { 4, 3 } : null;
+                    SelRect.Fill = new SolidColorBrush(crossing
+                        ? Color.FromArgb(45, 34, 197, 94)
+                        : Color.FromArgb(45, 59, 130, 246));
+
+                    Canvas.SetLeft(SelRect, Math.Min(pos.X, _dragStart.X));
+                    Canvas.SetTop(SelRect, Math.Min(pos.Y, _dragStart.Y));
+                    SelRect.Width = Math.Abs(pos.X - _dragStart.X);
+                    SelRect.Height = Math.Abs(pos.Y - _dragStart.Y);
+
+                    if (_toolMode == ViewportToolMode.DrawColumn)
+                    {
+                        var hits = FindIntersectionsInRect(_dragStart, pos, crossing);
+                        RenderColumnSelectionPreview(hits);
+                    }
+                }
+                return;
+            }
+
+            if (_toolMode == ViewportToolMode.DrawBeam)
+            {
+                _hoverGridPoint = TrySnapIntersection(pos, out P2 pt) ? pt : null;
+                RenderBeamPreview();
+            }
+            else if (_toolMode == ViewportToolMode.DrawSlab)
+            {
+                _hoverGridPoint = TrySnapIntersection(pos, out P2 pt) ? pt : null;
+                RenderSlabPreview();
+            }
+        }
+
+        private void ViewportHost_MouseUp(object sender, MouseButtonEventArgs e)
+        {
+            Point pos = e.GetPosition(ViewportHost);
+
+            if (_isBoxSelecting && e.ChangedButton == MouseButton.Left)
+            {
+                _isBoxSelecting = false;
+                ViewportHost.ReleaseMouseCapture();
+
+                bool dragged = SelRect.Visibility == Visibility.Visible;
+                SelRect.Visibility = Visibility.Collapsed;
+                OverlayCanvas.Children.Clear();
+                _previewGroup.Children.Clear();
+
+                if (_toolMode == ViewportToolMode.DrawColumn)
+                {
+                    if (dragged)
+                    {
+                        bool crossing = pos.X < _dragStart.X;
+                        var hits = FindIntersectionsInRect(_dragStart, pos, crossing);
+                        CommitColumnsInIntersections(hits);
+                    }
+                    else
+                    {
+                        StatusMessageChanged?.Invoke("Hãy giữ và kéo chuột quét vùng chọn qua các giao điểm để vẽ cột.");
+                    }
+                }
+                else if (_toolMode == ViewportToolMode.Select)
+                {
+                    bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+                    if (!ctrl) _selected.Clear();
+
+                    if (dragged)
+                    {
+                        bool crossing = pos.X < _dragStart.X;
+                        foreach (IStructuralElement el in SelectElementsInBox(_dragStart, pos, crossing))
+                            _selected.Add(el);
+                    }
+                    else
+                    {
+                        IStructuralElement? hit = PickElementAt(pos);
+                        if (hit != null)
+                        {
+                            if (ctrl && _selected.Contains(hit))
+                                _selected.Remove(hit);
+                            else
+                                _selected.Add(hit);
+                        }
+                    }
+
+                    RefreshScene();
+                    NotifySelection();
+                    StatusMessageChanged?.Invoke(
+                        _selected.Count == 0
+                            ? "Không chọn cấu kiện nào."
+                            : $"Đang chọn {_selected.Count} cấu kiện (Del để xóa, sửa tiết diện ở Properties).");
+                }
+                return;
+            }
+
+            if (_isNavigating)
+            {
+                _isNavigating = false;
+                ViewportHost.ReleaseMouseCapture();
+            }
+        }
+
+        private void ViewportHost_MouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            if (_is3DMode)
+            {
+                Zoom3D(e.Delta > 0 ? 0.85 : 1.15);
+            }
+            else if (_lastXs != null && _lastYs != null)
+            {
+                double factor = e.Delta > 0 ? 1.15 : 0.85;
+                _scale = Math.Clamp(_scale * factor, 8, 200);
+                Redraw2DOnly();
+            }
+        }
+
+        private void ViewportHost_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape)
+            {
+                if (_beamStart != null || _slabPoints.Count > 0)
+                {
+                    CancelTransientInteraction();
+                    UpdateHintText();
+                    StatusMessageChanged?.Invoke(GetToolHint());
+                }
+                else if (_toolMode != ViewportToolMode.Select)
+                {
+                    SetToolMode(ViewportToolMode.Select);
+                }
+                else if (_selected.Count > 0)
+                {
+                    ClearSelection();
+                    StatusMessageChanged?.Invoke("Đã bỏ chọn.");
+                }
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Enter)
+            {
+                if (_toolMode == ViewportToolMode.DrawSlab && _slabPoints.Count > 0)
+                {
+                    CommitSlab();
+                    e.Handled = true;
+                }
+                else if (_toolMode == ViewportToolMode.DrawBeam && _beamStart != null)
+                {
+                    CancelTransientInteraction();
+                    UpdateHintText();
+                    StatusMessageChanged?.Invoke(GetToolHint());
+                    e.Handled = true;
                 }
             }
-            else if (e.LeftButton == MouseButtonState.Pressed)
+            else if (e.Key == Key.Delete && _selected.Count > 0)
             {
-                _yawDeg -= dx * 0.45;
-                _pitchDeg = Math.Clamp(_pitchDeg + dy * 0.45, -85, 85);
-                UpdateCamera();
+                DeleteSelected();
+                e.Handled = true;
             }
         }
 
-        private void Viewport3D_MouseUp(object sender, MouseButtonEventArgs e)
-        {
-            _isDragging = false;
-            Viewport3D.ReleaseMouseCapture();
-        }
-
-        private void Viewport3D_MouseWheel(object sender, MouseWheelEventArgs e)
-            => Zoom3D(e.Delta > 0 ? 0.85 : 1.15);
+        // =====================================================================
+        // HỖ TRỢ ĐỌC DỮ LIỆU
+        // =====================================================================
 
         private static bool TryParseSpans(string text, out double[] spans)
         {

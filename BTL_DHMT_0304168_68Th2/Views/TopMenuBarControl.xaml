@@ -57,8 +57,13 @@
             </MenuItem>
 
             <MenuItem Header="Draw">
+                <MenuItem Header="Select / Rotate" InputGestureText="Esc" Click="OnToolSelectedClick" Tag="Select" />
+                <Separator Style="{StaticResource DarkMenuSeparatorStyle}" />
+                <MenuItem Header="Draw Columns (Box Select)" Click="OnToolSelectedClick" Tag="DrawColumn" />
+                <MenuItem Header="Draw Beams (Click-Click)" Click="OnToolSelectedClick" Tag="DrawBeam" />
+                <MenuItem Header="Draw Slabs (Polygon)" Click="OnToolSelectedClick" Tag="DrawSlab" />
+                <Separator Style="{StaticResource DarkMenuSeparatorStyle}" />
                 <MenuItem Header="Draw Joint Objects" Click="OnToolSelectedClick" Tag="Draw Joint" />
-                <MenuItem Header="Draw Beam/Column/Brace Objects" Click="OnToolSelectedClick" Tag="Draw Beam/Column/Brace" />
                 <MenuItem Header="Draw Floor/Wall Objects" Click="OnToolSelectedClick" Tag="Draw Floor/Wall" />
                 <MenuItem Header="Draw Tendons" Click="OnToolSelectedClick" Tag="Draw Tendons" />
             </MenuItem>

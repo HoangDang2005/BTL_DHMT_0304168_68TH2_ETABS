@@ -1,17 +1,88 @@
 ﻿<UserControl x:Class="BTL_DHMT_0304168_68Th2.Views.PropertiesControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- Properties (280 x 360) matching Figma node 151:677 -->
+    <UserControl.Resources>
+        <Style x:Key="PanelToolRadioStyle" TargetType="{x:Type RadioButton}">
+            <Setter Property="Background" Value="{StaticResource Brush.Background}" />
+            <Setter Property="Foreground" Value="{StaticResource Brush.TextMuted}" />
+            <Setter Property="BorderBrush" Value="{StaticResource Brush.Border}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Padding" Value="4,5" />
+            <Setter Property="Margin" Value="0,0,3,0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type RadioButton}">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource Brush.Hover}" />
+                                <Setter Property="Foreground" Value="{StaticResource Brush.Text}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource Brush.Primary}" />
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Brush.Primary}" />
+                                <Setter Property="Foreground" Value="{StaticResource Brush.Text}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PanelActionBtnStyle" TargetType="{x:Type Button}">
+            <Setter Property="Background" Value="{StaticResource Brush.Background}" />
+            <Setter Property="Foreground" Value="{StaticResource Brush.Text}" />
+            <Setter Property="BorderBrush" Value="{StaticResource Brush.Border}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type Button}">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource Brush.Hover}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource Brush.Primary}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
     <Grid Background="{StaticResource Brush.Surface}">
         <!-- Trạng thái mặc định -->
         <StackPanel x:Name="DefaultPropertiesPanel" Margin="10">
             <TextBlock Text="Properties" FontWeight="SemiBold" Margin="0,0,0,6" />
             <TextBlock Text="Chọn New Model để nhập nhịp lưới trục."
-                       Foreground="Gray"
+                       Foreground="{StaticResource Brush.TextMuted}"
                        TextWrapping="Wrap" />
         </StackPanel>
 
-        <!-- Form nhập lưới trục khi bấm New Model -->
+        <!-- Form nhập lưới trục, công cụ vẽ & sửa cấu kiện đang chọn -->
         <ScrollViewer x:Name="NewModelGridPanel"
                       Visibility="Collapsed"
                       VerticalScrollBarVisibility="Auto"
@@ -19,23 +90,151 @@
             <StackPanel>
                 <TextBlock Text="New Model - Grid" FontWeight="SemiBold" Margin="0,0,0,8" />
 
-                <TextBlock Text="Nhịp theo X (m):" Margin="0,0,0,4" />
-                <TextBox x:Name="TxtSpanX" Text="6 6 7.2" Margin="0,0,0,8" />
+                <TextBlock Text="Nhịp theo X (m):" Margin="0,0,0,3" />
+                <TextBox x:Name="TxtSpanX" Text="6 6 7.2" Margin="0,0,0,6" />
 
-                <TextBlock Text="Nhịp theo Y (m):" Margin="0,0,0,4" />
-                <TextBox x:Name="TxtSpanY" Text="5.4 6 5.4" Margin="0,0,0,10" />
+                <TextBlock Text="Nhịp theo Y (m):" Margin="0,0,0,3" />
+                <TextBox x:Name="TxtSpanY" Text="5.4 6 5.4" Margin="0,0,0,6" />
 
-                <TextBlock Text="Chiều cao tầng (m):" Margin="0,0,0,4" />
-                <TextBox x:Name="TxtStoryHeights" Text="3.6 3.6 3.6" Margin="0,0,0,10" />
+                <TextBlock Text="Chiều cao tầng (m):" Margin="0,0,0,3" />
+                <TextBox x:Name="TxtStoryHeights" Text="3.6 3.6 3.6" Margin="0,0,0,8" />
 
                 <Button Content="Vẽ lưới trục"
-                        Padding="12,4"
-                        HorizontalAlignment="Left"
+                        Style="{StaticResource PanelActionBtnStyle}"
+                        Background="{StaticResource Brush.Primary}"
+                        BorderBrush="{StaticResource Brush.Primary}"
+                        Padding="12,5"
+                        HorizontalAlignment="Stretch"
                         Click="BtnDraw_Click" />
 
+                <Border Height="1" Background="{StaticResource Brush.Border}" Margin="0,12,0,10" />
+
+                <TextBlock Text="Công cụ vẽ cấu kiện" FontWeight="SemiBold" Margin="0,0,0,6" />
+
+                <UniformGrid Columns="4" Margin="0,0,0,8">
+                    <RadioButton x:Name="RbSelect"
+                                 Style="{StaticResource PanelToolRadioStyle}"
+                                 Content="Chọn"
+                                 GroupName="PanelDrawTool"
+                                 IsChecked="True"
+                                 Checked="RbTool_Checked" />
+                    <RadioButton x:Name="RbColumn"
+                                 Style="{StaticResource PanelToolRadioStyle}"
+                                 Content="Cột"
+                                 GroupName="PanelDrawTool"
+                                 Checked="RbTool_Checked" />
+                    <RadioButton x:Name="RbBeam"
+                                 Style="{StaticResource PanelToolRadioStyle}"
+                                 Content="Dầm"
+                                 GroupName="PanelDrawTool"
+                                 Checked="RbTool_Checked" />
+                    <RadioButton x:Name="RbSlab"
+                                 Style="{StaticResource PanelToolRadioStyle}"
+                                 Content="Sàn"
+                                 GroupName="PanelDrawTool"
+                                 Margin="0"
+                                 Checked="RbTool_Checked" />
+                </UniformGrid>
+
+                <TextBlock Text="Tầng làm việc:" Margin="0,0,0,3" />
+                <ComboBox x:Name="CmbStory"
+                          Margin="0,0,0,8"
+                          SelectionChanged="CmbStory_SelectionChanged" />
+
+                <UniformGrid Columns="2" Margin="0,0,0,8">
+                    <StackPanel Margin="0,0,4,4">
+                        <TextBlock Text="Cột a (m)" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" Margin="0,0,0,2" />
+                        <TextBox x:Name="TxtColSize" Text="0.40" TextChanged="SectionBox_TextChanged" />
+                    </StackPanel>
+                    <StackPanel Margin="0,0,0,4">
+                        <TextBlock Text="Dày sàn t (m)" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" Margin="0,0,0,2" />
+                        <TextBox x:Name="TxtSlabThickness" Text="0.12" TextChanged="SectionBox_TextChanged" />
+                    </StackPanel>
+                    <StackPanel Margin="0,0,4,0">
+                        <TextBlock Text="Dầm b (m)" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" Margin="0,0,0,2" />
+                        <TextBox x:Name="TxtBeamWidth" Text="0.22" TextChanged="SectionBox_TextChanged" />
+                    </StackPanel>
+                    <StackPanel>
+                        <TextBlock Text="Dầm h (m)" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" Margin="0,0,0,2" />
+                        <TextBox x:Name="TxtBeamHeight" Text="0.40" TextChanged="SectionBox_TextChanged" />
+                    </StackPanel>
+                </UniformGrid>
+
+                <UniformGrid Columns="3" Margin="0,0,0,8">
+                    <Button Content="Hoàn tác"
+                            Style="{StaticResource PanelActionBtnStyle}"
+                            Margin="0,0,3,0"
+                            Click="BtnUndo_Click" />
+                    <Button Content="Làm lại"
+                            Style="{StaticResource PanelActionBtnStyle}"
+                            Margin="0,0,3,0"
+                            Click="BtnRedo_Click" />
+                    <Button Content="Xóa hết"
+                            Style="{StaticResource PanelActionBtnStyle}"
+                            Click="BtnClear_Click" />
+                </UniformGrid>
+
+                <!-- Khối chỉnh sửa / xóa cấu kiện đang chọn -->
+                <Border x:Name="SelectionEditorPanel"
+                        Visibility="Collapsed"
+                        Background="{StaticResource Brush.Background}"
+                        BorderBrush="{StaticResource Brush.Border}"
+                        BorderThickness="1"
+                        CornerRadius="4"
+                        Padding="8"
+                        Margin="0,4,0,8">
+                    <StackPanel>
+                        <TextBlock x:Name="TxtSelTitle"
+                                   Text="Cấu kiện đang chọn"
+                                   FontWeight="SemiBold"
+                                   Foreground="{StaticResource Brush.Accent}"
+                                   Margin="0,0,0,6" />
+
+                        <TextBlock Text="Tên:" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" Margin="0,0,0,2" />
+                        <TextBox x:Name="TxtSelName" Margin="0,0,0,6" KeyDown="SelEditor_KeyDown" />
+
+                        <Grid x:Name="SelDimsGrid" Margin="0,0,0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="6" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock x:Name="LblSelDim1" Text="Rộng b (m)" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" Margin="0,0,0,2" />
+                                <TextBox x:Name="TxtSelDim1" KeyDown="SelEditor_KeyDown" />
+                            </StackPanel>
+                            <StackPanel x:Name="PanelSelDim2" Grid.Column="2">
+                                <TextBlock x:Name="LblSelDim2" Text="Cao h (m)" FontSize="11" Foreground="{StaticResource Brush.TextMuted}" Margin="0,0,0,2" />
+                                <TextBox x:Name="TxtSelDim2" KeyDown="SelEditor_KeyDown" />
+                            </StackPanel>
+                        </Grid>
+
+                        <UniformGrid Columns="2">
+                            <Button Content="Áp dụng"
+                                    Style="{StaticResource PanelActionBtnStyle}"
+                                    Background="{StaticResource Brush.Primary}"
+                                    BorderBrush="{StaticResource Brush.Primary}"
+                                    Margin="0,0,4,0"
+                                    Click="BtnApplyEdit_Click" />
+                            <Button Content="Xóa đã chọn"
+                                    Style="{StaticResource PanelActionBtnStyle}"
+                                    BorderBrush="{StaticResource Brush.Error}"
+                                    Foreground="{StaticResource Brush.Error}"
+                                    Click="BtnDeleteSelected_Click" />
+                        </UniformGrid>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock x:Name="TxtSummary"
+                           Text="Đã vẽ: 0 cột, 0 dầm, 0 sàn"
+                           FontSize="12"
+                           Foreground="{StaticResource Brush.Accent}"
+                           Margin="0,2,0,4" />
+
                 <TextBlock x:Name="TxtStatus"
-                           Margin="0,8,0,0"
-                           Foreground="Gray"
+                           Margin="0,4,0,0"
+                           FontSize="12"
+                           Foreground="{StaticResource Brush.TextMuted}"
                            TextWrapping="Wrap" />
             </StackPanel>
         </ScrollViewer>
