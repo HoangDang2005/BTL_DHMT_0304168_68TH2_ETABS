@@ -48,10 +48,10 @@ namespace BTL_DHMT_0304168_68Th2.Models
         public Guid Id { get; } = Guid.NewGuid();
         public string Name { get; set; }
         public string TypeName => "Cột";
-        public double X { get; }
-        public double Y { get; }
-        public double ZBottom { get; }
-        public double ZTop { get; }
+        public double X { get; set; }
+        public double Y { get; set; }
+        public double ZBottom { get; set; }
+        public double ZTop { get; set; }
         public double Width { get; set; }
         public double Depth { get; set; }
         public string ConcreteGrade { get; set; }
@@ -74,12 +74,12 @@ namespace BTL_DHMT_0304168_68Th2.Models
         public Guid Id { get; } = Guid.NewGuid();
         public string Name { get; set; }
         public string TypeName => "Dầm";
-        public double X1 { get; }
-        public double Y1 { get; }
-        public double Z1 { get; }
-        public double X2 { get; }
-        public double Y2 { get; }
-        public double Z2 { get; }
+        public double X1 { get; set; }
+        public double Y1 { get; set; }
+        public double Z1 { get; set; }
+        public double X2 { get; set; }
+        public double Y2 { get; set; }
+        public double Z2 { get; set; }
         public double Width { get; set; }
         public double Height { get; set; }
         public string ConcreteGrade { get; set; }
@@ -105,7 +105,7 @@ namespace BTL_DHMT_0304168_68Th2.Models
         public string Name { get; set; }
         public string TypeName => "Sàn";
         public List<P2> Boundary { get; }
-        public double Elevation { get; }
+        public double Elevation { get; set; }
         public double Thickness { get; set; }
         public string ConcreteGrade { get; set; }
 
