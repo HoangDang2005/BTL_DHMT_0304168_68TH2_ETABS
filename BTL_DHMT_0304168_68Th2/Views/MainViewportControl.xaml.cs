@@ -653,14 +653,40 @@ namespace BTL_DHMT_0304168_68Th2.Views
             }
 
             if (_lastXs == null || _lastYs == null) return;
-            double factor = zoomIn ? 1.15 : 0.85;
-            _scale = Math.Clamp(_scale * factor, 2, 200);
+            // Nút zoom trên toolbar: zoom quanh tâm viewport
+            ZoomAt2D(zoomIn ? 1.15 : 0.85,
+                     new Point(ViewportHost.ActualWidth / 2.0, ViewportHost.ActualHeight / 2.0));
+        }
+
+        /// <summary>Zoom 2D (mặt bằng / mặt đứng) giữ nguyên điểm dưới con trỏ: điểm đó không bị trượt khi zoom.</summary>
+        private void ZoomAt2D(double factor, Point anchor)
+        {
+            double newScale = Math.Clamp(_scale * factor, 2, 200);
+            double k = newScale / _scale;
+            _originX = anchor.X - (anchor.X - _originX) * k;
+            _originY = anchor.Y - (anchor.Y - _originY) * k;
+            _scale = newScale;
             Redraw2DOnly();
         }
 
-        private void Zoom3D(double factor)
+        /// <summary>
+        /// Zoom 3D. Có anchor: dời điểm nhìn (target) sao cho điểm 3D dưới con trỏ (trên mặt phẳng
+        /// vuông góc hướng nhìn đi qua target) giữ nguyên vị trí trên màn hình.
+        /// </summary>
+        private void Zoom3D(double factor, Point? anchor = null)
         {
-            _distance = Math.Clamp(_distance * factor, 4.0, 250.0);
+            double oldDist = _distance;
+            double newDist = Math.Clamp(oldDist * factor, 4.0, 250.0);
+
+            if (anchor.HasValue && _camera != null && Math.Abs(newDist - oldDist) > 1e-9)
+            {
+                var (origin, dir) = RayFromPixel(anchor.Value);
+                Point3D p = origin + dir * oldDist;           // dir có thành phần dọc hướng nhìn = 1
+                double r = newDist / oldDist;
+                _target = _target + (p - _target) * (1.0 - r);
+            }
+
+            _distance = newDist;
             UpdateCamera();
         }
 
@@ -2705,15 +2731,14 @@ namespace BTL_DHMT_0304168_68Th2.Views
 
         private void ViewportHost_MouseWheel(object sender, MouseWheelEventArgs e)
         {
+            Point anchor = e.GetPosition(ViewportHost);
             if (_is3DMode)
             {
-                Zoom3D(e.Delta > 0 ? 0.85 : 1.15);
+                Zoom3D(e.Delta > 0 ? 0.85 : 1.15, anchor);
             }
             else if (_lastXs != null && _lastYs != null)
             {
-                double factor = e.Delta > 0 ? 1.15 : 0.85;
-                _scale = Math.Clamp(_scale * factor, 2, 200);
-                Redraw2DOnly();
+                ZoomAt2D(e.Delta > 0 ? 1.15 : 0.85, anchor);
             }
         }
 
