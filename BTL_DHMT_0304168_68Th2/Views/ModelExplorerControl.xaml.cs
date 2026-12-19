@@ -16,6 +16,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
         public double Elevation { get; }
         public string Header => string.Format(CultureInfo.InvariantCulture, "{0}  (+{1:0.000})", Name, Elevation);
         public string CountText => Elements.Count > 0 ? $"({Elements.Count})" : string.Empty;
+        public bool IsExpanded { get; set; }
         public ObservableCollection<ElementTreeNode> Elements { get; } = new();
 
         public StoryTreeNode(int storyIndex, string name, double elevation)
@@ -26,37 +27,58 @@ namespace BTL_DHMT_0304168_68Th2.Views
         }
     }
 
+    /// <summary>Một dòng thông tin (b, h, dày, mác bê tông...) nằm dưới cấu kiện.</summary>
+    public sealed class PropertyTreeNode
+    {
+        public ElementTreeNode Owner { get; }
+        public string Label { get; }
+        public string Value { get; }
+        public bool IsExpanded { get; set; }
+
+        public PropertyTreeNode(ElementTreeNode owner, string label, string value)
+        {
+            Owner = owner;
+            Label = label;
+            Value = value;
+        }
+    }
+
     public sealed class ElementTreeNode
     {
         public IStructuralElement Element { get; }
         public string Kind { get; }
         public string Name { get; }
-        public string SectionText { get; }
+        public bool IsExpanded { get; set; }
+        public ObservableCollection<PropertyTreeNode> Properties { get; } = new();
 
         public ElementTreeNode(IStructuralElement element)
         {
             Element = element;
             Name = element.Name;
+            var inv = CultureInfo.InvariantCulture;
 
             switch (element)
             {
                 case ColumnRecord c:
                     Kind = "Column";
-                    SectionText = string.Format(CultureInfo.InvariantCulture, "  {0:0}×{1:0}", c.Width * 1000, c.Depth * 1000);
+                    Properties.Add(new PropertyTreeNode(this, "Rộng b", string.Format(inv, "{0:0} mm", c.Width * 1000)));
+                    Properties.Add(new PropertyTreeNode(this, "Cao h", string.Format(inv, "{0:0} mm", c.Depth * 1000)));
                     break;
                 case BeamRecord b:
                     Kind = "Beam";
-                    SectionText = string.Format(CultureInfo.InvariantCulture, "  {0:0}×{1:0}", b.Width * 1000, b.Height * 1000);
+                    Properties.Add(new PropertyTreeNode(this, "Rộng b", string.Format(inv, "{0:0} mm", b.Width * 1000)));
+                    Properties.Add(new PropertyTreeNode(this, "Cao h", string.Format(inv, "{0:0} mm", b.Height * 1000)));
                     break;
                 case SlabRecord s:
                     Kind = "Slab";
-                    SectionText = string.Format(CultureInfo.InvariantCulture, "  dày {0:0}", s.Thickness * 1000);
+                    Properties.Add(new PropertyTreeNode(this, "Dày t", string.Format(inv, "{0:0} mm", s.Thickness * 1000)));
                     break;
                 default:
                     Kind = "Column";
-                    SectionText = string.Empty;
                     break;
             }
+
+            Properties.Add(new PropertyTreeNode(this, "Mác bê tông", element.ConcreteGrade));
         }
     }
 
@@ -88,12 +110,19 @@ namespace BTL_DHMT_0304168_68Th2.Views
             }
 
             _syncingSelection = true;
+
+            // Ghi nhớ các nút đang mở để cây không bị thu gọn mỗi khi mô hình thay đổi
+            var openStories = new HashSet<int>(_stories.Where(x => x.IsExpanded).Select(x => x.StoryIndex));
+            var openElements = new HashSet<Guid>(_stories.SelectMany(x => x.Elements).Where(x => x.IsExpanded).Select(x => x.Element.Id));
             _stories.Clear();
 
             var nodeMap = new List<StoryTreeNode>();
             foreach (StoryOption opt in realStories)
             {
-                var node = new StoryTreeNode(opt.Index, $"Tầng {opt.Index + 1}", opt.ZTop);
+                var node = new StoryTreeNode(opt.Index, $"Tầng {opt.Index + 1}", opt.ZTop)
+                {
+                    IsExpanded = openStories.Contains(opt.Index)
+                };
                 nodeMap.Add(node);
             }
 
@@ -110,7 +139,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
 
                 StoryTreeNode? owner = nodeMap.FirstOrDefault(n => Math.Abs(n.Elevation - targetZ) < eps)
                                        ?? nodeMap.FirstOrDefault();
-                owner?.Elements.Add(new ElementTreeNode(el));
+                owner?.Elements.Add(new ElementTreeNode(el) { IsExpanded = openElements.Contains(el.Id) });
             }
 
             foreach (StoryTreeNode node in nodeMap)
@@ -184,7 +213,11 @@ namespace BTL_DHMT_0304168_68Th2.Views
         {
             if (_syncingSelection) return;
 
-            if (e.NewValue is ElementTreeNode elNode)
+            // Bấm vào dòng thông tin (b, h, mác...) thì chọn cấu kiện chứa nó
+            ElementTreeNode? elNode = e.NewValue as ElementTreeNode
+                                      ?? (e.NewValue as PropertyTreeNode)?.Owner;
+
+            if (elNode != null)
             {
                 _lastSelectedElementId = elNode.Element.Id;
                 ElementSelected?.Invoke(elNode.Element);

@@ -18,15 +18,31 @@ namespace BTL_DHMT_0304168_68Th2.Views
         public event Action<ViewportToolMode>? ToolModeRequested;
         public event Action<int>? StorySelectionChanged;
         public event Action<double, double, double, double, double>? SectionSizesChanged;
-        public event Action<string?, double?, double?>? EditSelectedRequested;
+        public event Action<string, string, string>? ConcreteGradesChanged;
+        public event Action<string?, double?, double?, string?>? EditSelectedRequested;
         public event Action? DeleteSelectedRequested;
-        public event Action? UndoRequested;
-        public event Action? RedoRequested;
-        public event Action? ClearElementsRequested;
 
         public PropertiesControl()
         {
             InitializeComponent();
+
+            foreach (ComboBox cmb in new[] { CmbColGrade, CmbBeamGrade, CmbSlabGrade, CmbSelGrade })
+                cmb.ItemsSource = ConcreteGrades.All;
+            CmbColGrade.SelectedItem = ConcreteGrades.Default;
+            CmbBeamGrade.SelectedItem = ConcreteGrades.Default;
+            CmbSlabGrade.SelectedItem = ConcreteGrades.Default;
+
+            UpdateToolPanels(ViewportToolMode.Select);
+        }
+
+        /// <summary>Chỉ hiện các ô nhập thuộc về công cụ đang chọn (Cột / Dầm / Sàn).</summary>
+        private void UpdateToolPanels(ViewportToolMode mode)
+        {
+            if (PanelColumnProps == null) return;
+            PanelColumnProps.Visibility = mode == ViewportToolMode.DrawColumn ? Visibility.Visible : Visibility.Collapsed;
+            PanelBeamProps.Visibility = mode == ViewportToolMode.DrawBeam ? Visibility.Visible : Visibility.Collapsed;
+            PanelSlabProps.Visibility = mode == ViewportToolMode.DrawSlab ? Visibility.Visible : Visibility.Collapsed;
+            TxtToolHint.Visibility = mode == ViewportToolMode.Select ? Visibility.Visible : Visibility.Collapsed;
         }
 
         public void ShowNewModelForm()
@@ -54,6 +70,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
             RbBeam.IsChecked = mode == ViewportToolMode.DrawBeam;
             RbSlab.IsChecked = mode == ViewportToolMode.DrawSlab;
             _syncingTool = false;
+            UpdateToolPanels(mode);
         }
 
         public void SetStoryOptions(IReadOnlyList<StoryOption> options)
@@ -84,6 +101,10 @@ namespace BTL_DHMT_0304168_68Th2.Views
 
             SelectionEditorPanel.Visibility = Visibility.Visible;
             var inv = CultureInfo.InvariantCulture;
+
+            // Mác bê tông: hiện giá trị chung, để trống nếu các cấu kiện khác mác nhau
+            string firstGrade = selected[0].ConcreteGrade;
+            CmbSelGrade.SelectedItem = selected.All(x => x.ConcreteGrade == firstGrade) ? firstGrade : null;
 
             if (selected.Count == 1)
             {
@@ -168,6 +189,7 @@ namespace BTL_DHMT_0304168_68Th2.Views
         private void BtnDraw_Click(object sender, RoutedEventArgs e)
         {
             RaiseSectionSizes();
+            RaiseConcreteGrades();
             GenerateModelRequested?.Invoke(TxtSpanX.Text, TxtSpanY.Text, TxtStoryHeights.Text);
         }
 
@@ -182,7 +204,9 @@ namespace BTL_DHMT_0304168_68Th2.Views
                         ? ViewportToolMode.DrawSlab
                         : ViewportToolMode.Select;
 
+            UpdateToolPanels(mode);
             RaiseSectionSizes();
+            RaiseConcreteGrades();
             ToolModeRequested?.Invoke(mode);
         }
 
@@ -211,6 +235,22 @@ namespace BTL_DHMT_0304168_68Th2.Views
             }
         }
 
+        private void GradeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (!IsLoaded) return;
+            RaiseConcreteGrades();
+        }
+
+        private void RaiseConcreteGrades()
+        {
+            if (CmbColGrade?.SelectedItem is string cg &&
+                CmbBeamGrade?.SelectedItem is string bg &&
+                CmbSlabGrade?.SelectedItem is string sg)
+            {
+                ConcreteGradesChanged?.Invoke(cg, bg, sg);
+            }
+        }
+
         private void BtnApplyEdit_Click(object sender, RoutedEventArgs e) => CommitSelectionEdit();
 
         private void SelEditor_KeyDown(object sender, KeyEventArgs e)
@@ -227,7 +267,8 @@ namespace BTL_DHMT_0304168_68Th2.Views
             string? name = TxtSelName.IsEnabled ? TxtSelName.Text : null;
             double? d1 = SelDimsGrid.Visibility == Visibility.Visible && TryParsePositive(TxtSelDim1.Text, out double v1) ? v1 : null;
             double? d2 = SelDimsGrid.Visibility == Visibility.Visible && PanelSelDim2.Visibility == Visibility.Visible && TryParsePositive(TxtSelDim2.Text, out double v2) ? v2 : null;
-            EditSelectedRequested?.Invoke(name, d1, d2);
+            string? grade = CmbSelGrade.SelectedItem as string;
+            EditSelectedRequested?.Invoke(name, d1, d2, grade);
         }
 
         private void BtnDeleteSelected_Click(object sender, RoutedEventArgs e) => DeleteSelectedRequested?.Invoke();
@@ -239,9 +280,5 @@ namespace BTL_DHMT_0304168_68Th2.Views
             string s = text.Trim().Replace(',', '.');
             return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out value) && value >= 0.05;
         }
-
-        private void BtnUndo_Click(object sender, RoutedEventArgs e) => UndoRequested?.Invoke();
-        private void BtnRedo_Click(object sender, RoutedEventArgs e) => RedoRequested?.Invoke();
-        private void BtnClear_Click(object sender, RoutedEventArgs e) => ClearElementsRequested?.Invoke();
     }
 }
